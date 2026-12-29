@@ -4,7 +4,7 @@
 use crate::auto_ui::PROFILE_KEYS;
 use crate::engine::Engine;
 use crate::ui::{icon_pixels, push_status_text, App, Flyout};
-use crate::{system, QUIT, SHOW};
+use crate::{journal, system, QUIT, SHOW};
 use slint::{ComponentHandle, PhysicalPosition, Timer, TimerMode};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -117,7 +117,10 @@ impl Panel {
             a.invoke_params_changed();
         });
         w.on_open_clicked(|| send(Action::Show));
-        w.on_quit_clicked(|| send(Action::Quit));
+        w.on_quit_clicked(|| {
+            journal::log("« Quitter » dans le panneau rapide");
+            send(Action::Quit)
+        });
         Ok(p)
     }
 
@@ -229,6 +232,7 @@ pub fn start(app: &App, engine: &Arc<Engine>, show: impl Fn() + 'static, lights:
         } else if let Some(i) = ev.id.0.strip_prefix(PROFILE_ID).and_then(|n| n.parse().ok()) {
             send(Action::Profile(i))
         } else if ev.id == quit_id {
+            journal::log("« Quitter » dans le menu");
             send(Action::Quit)
         }
     })));
@@ -250,6 +254,9 @@ pub fn start(app: &App, engine: &Arc<Engine>, show: impl Fn() + 'static, lights:
         let signal = system::Signal::new(name);
         std::thread::spawn(move || {
             while signal.wait() {
+                if name == QUIT {
+                    journal::log("lueur --quitter");
+                }
                 send(action);
             }
         });

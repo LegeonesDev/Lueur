@@ -148,6 +148,31 @@ pub fn work_area(x: i32, y: i32) -> [i32; 4] {
     info.work
 }
 
+#[link(name = "kernel32")]
+extern "system" {
+    fn QueryInformationJobObject(job: Handle, class: i32, info: *mut u64, size: u32, used: *mut u32) -> i32;
+}
+
+/// Un terminal ou un éditeur peut fermer avec lui tout ce qu'il a lancé. Dans ce cas,
+/// Lueur se relance à l'extérieur ; vrai si cette copie n'a plus qu'à s'arrêter.
+pub fn leave_job() -> bool {
+    use std::os::windows::process::CommandExt;
+    const DONE: &str = "LUEUR_DETACHE";
+    const KILL_ON_CLOSE: u64 = 0x2000;
+    const BREAKAWAY: u32 = 0x0100_0000;
+    // JOBOBJECT_EXTENDED_LIMIT_INFORMATION ; LimitFlags à l'octet 16
+    let mut info = [0u64; 18];
+    let known = unsafe { QueryInformationJobObject(std::ptr::null_mut(), 9, info.as_mut_ptr(), 144, std::ptr::null_mut()) } != 0;
+    if !known || info[2] & KILL_ON_CLOSE == 0 || std::env::var_os(DONE).is_some() {
+        return false;
+    }
+    let Ok(exe) = std::env::current_exe() else { return false };
+    let null = std::process::Stdio::null;
+    let mut again = std::process::Command::new(exe);
+    again.args(std::env::args_os().skip(1)).env(DONE, "1").creation_flags(BREAKAWAY);
+    again.stdin(null()).stdout(null()).stderr(null()).spawn().is_ok()
+}
+
 const RIVALS: [(&str, &str); 6] = [
     ("icue.exe", "iCUE"),
     ("lghub_agent.exe", "Logitech G HUB"),

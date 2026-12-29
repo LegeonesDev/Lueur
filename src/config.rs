@@ -197,9 +197,12 @@ impl Config {
         self.last = name.into();
     }
 
+    pub fn folder() -> PathBuf {
+        std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_default().join("Lueur")
+    }
+
     fn path() -> PathBuf {
-        let base = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_default();
-        base.join("Lueur").join("config.json")
+        Self::folder().join("config.json")
     }
 
     /// Un fichier illisible est mis de côté, jamais écrasé.

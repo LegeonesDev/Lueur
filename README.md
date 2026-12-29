@@ -24,7 +24,9 @@ lueur --reduit             # démarre dans la zone de notification
 lueur --quitter            # ferme l'instance en cours
 ```
 
-Réglages : `%APPDATA%\Lueur\config.json`.
+Réglages : `%APPDATA%\Lueur\config.json`. Journal des démarrages, veilles et fermetures : `journal.txt`, à côté.
+
+Lancé depuis un terminal ou un éditeur qui ferme ses programmes avec lui, Lueur se relance à l'extérieur (`system::leave_job`).
 
 ## RAM
 

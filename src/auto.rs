@@ -2,7 +2,7 @@
 
 use crate::config::Profile;
 use crate::engine::Engine;
-use crate::system;
+use crate::{journal, system};
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};
@@ -72,7 +72,12 @@ pub fn run(engine: &Engine, changed: impl Fn()) {
         engine.update(|c| c.end_game());
         changed();
     }
+    let mut last = Instant::now();
     while !engine.quitting() {
+        if last.elapsed() > Duration::from_secs(15) {
+            journal::log(&format!("sortie de veille après {} min", last.elapsed().as_secs() / 60));
+        }
+        last = Instant::now();
         let cfg = engine.config().auto;
         if checked.is_none_or(|t| t.elapsed() > Duration::from_secs(3)) {
             checked = Some(Instant::now());
@@ -94,8 +99,10 @@ pub fn run(engine: &Engine, changed: impl Fn()) {
             *engine.game.lock().unwrap_or_else(|e| e.into_inner()) = playing.as_ref().map(|p| p.1.clone());
         }
         let idle = cfg.idle_minutes > 0 && system::idle_time() >= Duration::from_secs(cfg.idle_minutes as u64 * 60);
-        let away = (cfg.lock_off && system::locked()) || (idle && playing.is_none() && !system::fullscreen());
+        let locked = cfg.lock_off && system::locked();
+        let away = locked || (idle && playing.is_none() && !system::fullscreen());
         if engine.away.swap(away, Relaxed) != away {
+            journal::log(if locked { "PC verrouillé, lumières éteintes" } else if away { "PC inactif, lumières éteintes" } else { "PC de nouveau actif" });
             // la souris a pu oublier son image en dormant
             engine.resend();
             engine.refresh();

@@ -14,6 +14,7 @@ mod engine;
 #[allow(dead_code)] // partagé avec l'assistant
 mod fan_link;
 mod hotkeys;
+mod journal;
 mod ram_link;
 mod system;
 mod tray;
@@ -32,16 +33,22 @@ fn main() {
         "--quitter" => return Signal::new(QUIT).raise(),
         _ => {}
     }
+    if system::leave_job() {
+        return;
+    }
     if !devices::sys::first_instance("Local\\Lueur.Instance") {
         return Signal::new(SHOW).raise();
     }
+    journal::watch_panics();
+    journal::log(&format!("démarrage {}", env!("CARGO_PKG_VERSION")));
     let (engine, threads) = engine::Engine::start(config::Config::load());
     if let Err(e) = ui::run(engine.clone(), arg != "--reduit") {
-        eprintln!("interface : {e}");
+        journal::log(&format!("ERREUR de l'interface : {e}"));
     }
     let _ = engine.config().save();
     engine.stop();
     threads.into_iter().for_each(|t| drop(t.join()));
+    journal::log("fermeture");
 }
 
 /// Liste les appareils sans rien y écrire.

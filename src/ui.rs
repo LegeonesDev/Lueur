@@ -5,7 +5,7 @@ use crate::cooling::{self, PumpMode};
 use crate::effects::{self, Kind};
 use crate::engine::{zone_hidden, zone_name, zone_rect, Engine, Focus, CANVAS};
 use crate::types::Rgb;
-use crate::{airflow::Sim, airflow_ui, auto, auto_ui, chart_ui, hotkeys, system, tray};
+use crate::{airflow::Sim, airflow_ui, auto, auto_ui, chart_ui, hotkeys, journal, system, tray};
 use slint::{Color, ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, Timer, TimerMode, VecModel};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -165,7 +165,16 @@ pub fn run(engine: Arc<Engine>, visible: bool) -> Result<(), Box<dyn std::error:
     if visible {
         show();
     }
-    slint::run_event_loop_until_quit()?;
+    // une erreur d'affichage passagère (écran éteint, pilote relancé) ne ferme pas Lueur
+    let mut failures = 0;
+    while let Err(e) = slint::run_event_loop_until_quit() {
+        failures += 1;
+        if failures > 5 {
+            return Err(e.into());
+        }
+        journal::log(&format!("interface relancée : {e}"));
+        std::thread::sleep(Duration::from_secs(2));
+    }
     Ok(())
 }
 
