@@ -8,7 +8,8 @@ param(
   [switch]$Desinstaller
 )
 $ErrorActionPreference = 'Stop'
-$dossier = "$env:ProgramFiles\Lueur"
+$programmes = $env:ProgramW6432 # le vrai dossier, même lancé en 32 bits par le désinstalleur
+$dossier = "$programmes\Lueur"
 $taches = @{ 'Lueur RAM' = ''; 'Lueur ventilateurs' = '--ventilateurs' }
 $empreinte = '1F519A22E47187F70A1379A48CA604981C4FCF694F4E65B734AAA74A9FBA3032' # PawnIO 2.2.0
 $adresse = 'https://github.com/namazso/PawnIO.Setup/releases/download/2.2.0/PawnIO_setup.exe'
@@ -23,7 +24,7 @@ try {
     "Assistant retiré. PawnIO se désinstalle depuis les Paramètres de Windows."
     return
   }
-  if (-not (Test-Path "$env:ProgramFiles\PawnIO\PawnIOLib.dll")) {
+  if (-not (Test-Path "$programmes\PawnIO\PawnIOLib.dll")) {
     New-Item -ItemType Directory -Force $dossier | Out-Null
     $copie = "$dossier\PawnIO_setup.exe" # vérifié puis lancé depuis un dossier protégé
     if ($PawnIO) { Copy-Item $PawnIO $copie -Force }
