@@ -1,0 +1,31 @@
+# Page de téléchargement et mises à jour de Lueur, derrière le Traefik de Coolify.
+# Sur le VPS : ~/lueur/docker-compose.yml, et les fichiers publiés dans ~/lueur/site.
+# Aucun port publié : tout passe par Traefik (80/443).
+name: lueur
+services:
+  site:
+    image: caddy:2-alpine
+    command: caddy file-server --root /srv --listen :8080
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/config, /data, /tmp]
+    volumes:
+      - ./site:/srv:ro
+    networks: [coolify]
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/version.json"]
+      interval: 60s
+    labels:
+      traefik.enable: "true"
+      traefik.http.services.lueur.loadbalancer.server.port: "8080"
+      traefik.http.routers.lueur.rule: Host(`lueur.legeones.fr`)
+      traefik.http.routers.lueur.entryPoints: https
+      traefik.http.routers.lueur.tls.certresolver: letsencrypt
+      traefik.http.routers.lueur-http.rule: Host(`lueur.legeones.fr`)
+      traefik.http.routers.lueur-http.entryPoints: http
+      traefik.http.routers.lueur-http.middlewares: lueur-https
+      traefik.http.middlewares.lueur-https.redirectscheme.scheme: https
+networks:
+  coolify:
+    external: true

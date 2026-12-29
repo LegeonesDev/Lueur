@@ -14,6 +14,8 @@ Contrôle RGB et refroidissement léger pour Windows, en Rust (interface Slint).
 
 « Testé » : l'appareil accepte les commandes. L'ordre des LED reste à confirmer à l'œil.
 
+Lueur ne reconnaît que ces modèles exacts, et n'écrit jamais dans un appareil inconnu. Installer : <https://lueur.legeones.fr>.
+
 ## Commandes
 
 ```
@@ -33,7 +35,7 @@ Lancé depuis un terminal ou un éditeur qui ferme ses programmes avec lui, Lueu
 PawnIO n'accepte que les administrateurs. Un assistant séparé, `lueur-ram.exe`, est donc installé dans `Program Files\Lueur` et lancé par la tâche planifiée « Lueur RAM ». Il ne reçoit que des couleurs. Lueur lui-même reste sans privilège.
 
 ```
-scripts\installer-ram.ps1 -PawnIO chemin\PawnIO_setup.exe   # en administrateur
+scripts\installer-ram.ps1   # en administrateur ; télécharge PawnIO si besoin et vérifie son empreinte
 scripts\installer-ram.ps1 -Desinstaller
 ```
 
@@ -43,6 +45,7 @@ Toute modification de `src/bin/lueur-ram.rs`, `src/pawn.rs`, `src/cpu.rs`, `src/
 
 `lueur-ram.exe --ventilateurs` (tâche « Lueur ventilateurs ») lit et pilote les prises SYS_FAN1 à 4 du NCT6797D : `src/superio.rs` côté administrateur, `src/case_fans.rs` côté Lueur, `src/fan_link.rs` pour le dialogue. `--ventilos <fichier>` fait un relevé sans rien changer.
 
+- Seulement sur les cartes MSI MS-7B93 et MS-7C37 (`superio::BOARDS`) : ailleurs, une prise pourrait alimenter une pompe.
 - Seuls les registres des quatre prises SYS_FAN sont écrits, jamais ceux de PUMP_FAN ni de CPU_FAN.
 - 30 % au minimum ; arrêt d'une seule prise à la fois, 15 s au plus (repérage).
 - Le BIOS reprend la main dès que Lueur se ferme ou se tait 5 s. Ses réglages sont gardés dans `Program Files\Lueur\ventilateurs.txt` tant qu'une prise est pilotée.
@@ -61,7 +64,22 @@ Toute modification de `src/bin/lueur-ram.rs`, `src/pawn.rs`, `src/cpu.rs`, `src/
 
 `src/airflow.rs` estime le flux (écoulement potentiel 2D) ; `src/tray.rs` gère l'icône et le panneau rapide.
 
-Déploiement : `lueur.exe` dans `%LOCALAPPDATA%\Programs\Lueur`, avec `lueur-ram.exe` et `installer-ram.ps1` dans son dossier `assistant` (bouton « Autoriser l'accès »). `cargo build --profile essai` compile plus vite pour les essais.
+`cargo build --profile essai` compile plus vite pour les essais.
+
+## Installeur, site et mises à jour
+
+- `installer/lueur.iss` (Inno Setup) : installe dans `%LOCALAPPDATA%\Programs\Lueur`, sans droits administrateur. `lueur-ram.exe` et `installer-ram.ps1` vont dans son dossier `assistant` (bouton « Autoriser l'accès »).
+- `src/update.rs` : lit `https://lueur.legeones.fr/version.json` une fois par jour, télécharge l'installeur, vérifie sa signature (`src/signed.rs`), le lance sans fenêtre puis se ferme ; l'installeur relance Lueur, même en cas d'échec.
+- La signature Ed25519 couvre la version et le fichier. Clé publique : `assets/publication.pub`. Clé secrète : `%USERPROFILE%\.lueur\publication.cle`, jamais dans le dépôt. **Sans elle, les Lueur déjà installés refusent toute nouvelle version** : elle doit être sauvegardée ailleurs.
+- `site/` : page de téléchargement et `docker-compose.yml` du VPS (`~/lueur`, derrière le Traefik de Coolify).
+- La licence GPL impose de proposer le code source avec le programme : chaque version est publiée avec son zip.
+
+Publier une version :
+
+1. Changer `version` dans `Cargo.toml`, écrire la section de `CHANGELOG.md`, enregistrer dans git.
+2. `scripts\publier.ps1` (avec `-SansEnvoi` pour tout préparer dans `target\site` sans mettre en ligne).
+
+Essayer une mise à jour sans le site : `LUEUR_SITE=http://127.0.0.1:port` avant de lancer Lueur.
 
 ## Règles à garder
 

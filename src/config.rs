@@ -87,6 +87,8 @@ pub struct Config {
     pub auto: AutoConfig,
     /// Raccourci qui allume ou éteint les lumières.
     pub lights_hotkey: Option<Hotkey>,
+    /// Chercher les mises à jour chaque jour.
+    pub updates: bool,
 }
 
 impl Default for Config {
@@ -104,6 +106,7 @@ impl Default for Config {
             last: String::new(),
             auto: AutoConfig::default(),
             lights_hotkey: None,
+            updates: true,
             cooling: CoolingConfig::default(),
         }
     }

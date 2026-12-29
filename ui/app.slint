@@ -567,6 +567,17 @@ export component App inherits Window {
     in property <bool> dynamic-lighting;
     in property <string> conflicts;
     in property <string> notice;
+    in property <string> cpu-name;
+    in property <string> gpu-name;
+    in property <string> version;
+    // vide : pas de mise à jour disponible
+    in property <string> update-version;
+    in property <string> update-text;
+    in property <string> update-notes;
+    in-out property <bool> update-busy;
+    in-out property <bool> updates-daily;
+    callback updates-toggled(bool);
+    callback update-clicked();
 
     callback effect-picked(int);
     callback params-changed();
@@ -632,6 +643,7 @@ export component App inherits Window {
                 NavItem { text: "Appareils"; active: root.page == 3; clicked => { root.page = 3; } }
                 NavItem { text: "Réglages"; active: root.page == 4; clicked => { root.page = 4; } }
                 Rectangle { vertical-stretch: 1; }
+                if root.update-version != "": Pill { text: "Mise à jour " + root.update-version; clicked => { root.page = 4; } }
                 HorizontalLayout {
                     padding: 6px;
                     spacing: 10px;
@@ -757,8 +769,8 @@ export component App inherits Window {
                     Gauge { horizontal-stretch: 1; label: "Liquide"; value: root.liquid; unit: "°C"; note: "H115i"; }
                     Gauge { horizontal-stretch: 1; label: "Pompe"; value: root.pump-rpm; unit: "tr/min"; note: root.pump-duty; }
                     Gauge { horizontal-stretch: 1; label: "Radiateur"; value: root.fan-rpm; unit: "tr/min"; note: root.fan-duty; }
-                    Gauge { horizontal-stretch: 1; label: "Carte graphique"; value: root.gpu; unit: "°C"; note: "RTX 3080"; }
-                    Gauge { horizontal-stretch: 1; label: "Processeur"; value: root.cpu; unit: "°C"; note: root.air-outdated ? "à autoriser" : "Ryzen 9"; }
+                    Gauge { horizontal-stretch: 1; label: "Carte graphique"; value: root.gpu; unit: "°C"; note: root.gpu-name; }
+                    Gauge { horizontal-stretch: 1; label: "Processeur"; value: root.cpu; unit: "°C"; note: root.air-outdated ? "à autoriser" : root.cpu-name; }
                 }
                 HorizontalLayout {
                     spacing: 14px;
@@ -1171,6 +1183,35 @@ export component App inherits Window {
                                 padding: 18px;
                                 spacing: 12px;
                                 HorizontalLayout {
+                                    spacing: 16px;
+                                    VerticalLayout {
+                                        alignment: center;
+                                        spacing: 3px;
+                                        horizontal-stretch: 1;
+                                        Text { text: root.update-version != "" ? "Lueur " + root.update-version + " est disponible" : "Lueur " + root.version; color: Theme.text; font-weight: 600; }
+                                        if root.update-text != "": Label { text: root.update-text; wrap: word-wrap; }
+                                    }
+                                    VerticalLayout {
+                                        alignment: center;
+                                        Pill {
+                                            text: root.update-version != "" ? "Mettre à jour" : "Vérifier";
+                                            active: root.update-version != "" && !root.update-busy;
+                                            clicked => { if !root.update-busy { root.update-clicked(); } }
+                                        }
+                                    }
+                                }
+                                if root.update-notes != "": Label { text: root.update-notes; color: Theme.text; wrap: word-wrap; }
+                                HorizontalLayout {
+                                    Text { text: "Chercher les mises à jour chaque jour"; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; }
+                                    Switch { checked <=> root.updates-daily; accessible-label: "Chercher les mises à jour chaque jour"; toggled => { root.updates-toggled(self.checked); } }
+                                }
+                            }
+                        }
+                        Panel {
+                            VerticalLayout {
+                                padding: 18px;
+                                spacing: 12px;
+                                HorizontalLayout {
                                     Text { text: "Changer de profil pendant un jeu"; color: Theme.text; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
                                     Switch { checked <=> root.auto-game; accessible-label: "Profil automatique pendant un jeu"; toggled => { root.auto-changed(); } }
                                 }
@@ -1273,6 +1314,8 @@ export component Flyout inherits Window {
     callback brightness-changed(float);
     callback open-clicked();
     callback quit-clicked();
+    callback update-clicked();
+    in property <string> update-version;
     title: root.window-title;
     icon: root.app-icon;
     no-frame: true;
@@ -1290,6 +1333,7 @@ export component Flyout inherits Window {
             Text { text: "Lueur"; color: Theme.text; font-size: 16px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
             if root.battery != "": Label { text: "Souris " + root.battery; }
         }
+        if root.update-version != "": Pill { text: "Mise à jour " + root.update-version + " disponible"; clicked => { root.update-clicked(); } }
         Label { text: "Liquide " + root.liquid + " °C · GPU " + root.gpu + " °C · CPU " + root.cpu + " °C"; }
         for p[i] in root.profiles: Rectangle {
             height: 40px;

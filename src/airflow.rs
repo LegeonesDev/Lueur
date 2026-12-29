@@ -72,12 +72,12 @@ impl Default for Airflow {
             control: false,
             trims: None,
             fans: vec![
-                fan("QL 1", 1.0, 0.17, true, q),
-                fan("QL 3", 1.0, 0.48, true, q),
-                fan("QL 2", 1.0, 0.79, true, q),
-                fan("QL 4", 0.0, 0.32, false, q),
-                fan("ML 1", 0.68, 0.0, false, Source::Radiator),
-                fan("ML 2", 0.38, 0.0, false, Source::Radiator),
+                fan("Avant 1", 1.0, 0.17, true, q),
+                fan("Avant 2", 1.0, 0.48, true, q),
+                fan("Avant 3", 1.0, 0.79, true, q),
+                fan("Arrière", 0.0, 0.32, false, q),
+                fan("Radiateur 1", 0.68, 0.0, false, Source::Radiator),
+                fan("Radiateur 2", 0.38, 0.0, false, Source::Radiator),
             ],
         }
     }

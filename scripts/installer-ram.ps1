@@ -11,8 +11,11 @@ $ErrorActionPreference = 'Stop'
 $dossier = "$env:ProgramFiles\Lueur"
 $taches = @{ 'Lueur RAM' = ''; 'Lueur ventilateurs' = '--ventilateurs' }
 $empreinte = '1F519A22E47187F70A1379A48CA604981C4FCF694F4E65B734AAA74A9FBA3032' # PawnIO 2.2.0
+$adresse = 'https://github.com/namazso/PawnIO.Setup/releases/download/2.2.0/PawnIO_setup.exe'
 Start-Transcript $Journal | Out-Null
 try {
+  # Lueur vient peut-être de se fermer : l'assistant rend alors les ventilateurs au BIOS
+  if ($Desinstaller) { Wait-Process lueur-ram -Timeout 8 -ErrorAction SilentlyContinue }
   Get-Process lueur-ram -ErrorAction SilentlyContinue | Stop-Process -Force
   if ($Desinstaller) {
     $taches.Keys | ForEach-Object { Unregister-ScheduledTask -TaskName $_ -Confirm:$false -ErrorAction SilentlyContinue }
@@ -21,10 +24,11 @@ try {
     return
   }
   if (-not (Test-Path "$env:ProgramFiles\PawnIO\PawnIOLib.dll")) {
-    if (-not $PawnIO) { throw 'Indique le chemin de PawnIO_setup.exe avec -PawnIO' }
     New-Item -ItemType Directory -Force $dossier | Out-Null
     $copie = "$dossier\PawnIO_setup.exe" # vérifié puis lancé depuis un dossier protégé
-    Copy-Item $PawnIO $copie -Force
+    if ($PawnIO) { Copy-Item $PawnIO $copie -Force }
+    else { & "$env:SystemRoot\System32\curl.exe" -q --silent --show-error --fail --location --proto '=https' --max-time 120 --output $copie $adresse
+      if ($LASTEXITCODE) { throw 'téléchargement de PawnIO impossible' } }
     if ((Get-FileHash $copie -Algorithm SHA256).Hash -ne $empreinte) { Remove-Item $copie; throw 'PawnIO_setup.exe : empreinte inattendue' }
     $p = Start-Process $copie '-install -silent' -Wait -PassThru
     Remove-Item $copie -Force

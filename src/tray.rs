@@ -3,8 +3,8 @@
 
 use crate::auto_ui::PROFILE_KEYS;
 use crate::engine::Engine;
-use crate::ui::{icon_pixels, push_status_text, App, Flyout};
-use crate::{journal, system, QUIT, SHOW};
+use crate::ui::{icon_pixels, push_status_text, App, Flyout, SETTINGS_PAGE};
+use crate::{journal, system, update, QUIT, SHOW};
 use slint::{ComponentHandle, PhysicalPosition, Timer, TimerMode};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -48,6 +48,8 @@ pub fn sync_menu(lights_on: bool, want: Vec<(String, bool)>) {
 #[derive(Clone, Copy)]
 enum Action {
     Show,
+    /// Montrer la mise à jour disponible.
+    Update,
     /// Position et taille de l'icône : x, y, largeur, hauteur.
     Panel([i32; 4]),
     Lights,
@@ -66,6 +68,10 @@ fn send(action: Action) {
 /// Raccourci clavier ; appelé depuis un autre fil.
 pub fn hotkey(id: i32) {
     send(if id >= PROFILE_KEYS { Action::Profile(id - PROFILE_KEYS) } else { Action::Lights });
+}
+
+pub fn quit() {
+    send(Action::Quit);
 }
 
 pub fn changed() {
@@ -117,6 +123,7 @@ impl Panel {
             a.invoke_params_changed();
         });
         w.on_open_clicked(|| send(Action::Show));
+        w.on_update_clicked(|| send(Action::Update));
         w.on_quit_clicked(|| {
             journal::log("« Quitter » dans le panneau rapide");
             send(Action::Quit)
@@ -127,6 +134,8 @@ impl Panel {
     fn push(&self) {
         let (a, w) = (self.app.unwrap(), &self.window);
         push_status_text(&a, &self.engine);
+        update::push(&a);
+        w.set_update_version(a.get_update_version());
         w.set_profiles(a.get_profiles());
         w.set_lights_on(a.get_lights_on());
         w.set_brightness(a.get_brightness());
@@ -200,6 +209,11 @@ pub fn start(app: &App, engine: &Arc<Engine>, show: impl Fn() + 'static, lights:
     ACTIONS.set(Some(Box::new(move |action| match action {
         Action::Show => {
             panel.close();
+            show();
+        }
+        Action::Update => {
+            panel.close();
+            weak.unwrap().set_page(SETTINGS_PAGE);
             show();
         }
         Action::Panel(icon) => panel.open(icon),

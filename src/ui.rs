@@ -5,7 +5,7 @@ use crate::cooling::{self, PumpMode};
 use crate::effects::{self, Kind};
 use crate::engine::{zone_hidden, zone_name, zone_rect, Engine, Focus, CANVAS};
 use crate::types::Rgb;
-use crate::{airflow::Sim, airflow_ui, auto, auto_ui, chart_ui, hotkeys, journal, system, tray};
+use crate::{airflow::Sim, airflow_ui, auto, auto_ui, chart_ui, hotkeys, journal, system, tray, update};
 use slint::{Color, ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, Timer, TimerMode, VecModel};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -19,7 +19,7 @@ const FRAME: Duration = Duration::from_millis(66);
 /// Numéro de la page « Flux d'air » dans app.slint.
 const AIR_PAGE: i32 = 6;
 const COOLING_PAGE: i32 = 2;
-const SETTINGS_PAGE: i32 = 4;
+pub const SETTINGS_PAGE: i32 = 4;
 const PREVIEW_SCALE: f32 = 2.0;
 const SWATCHES: [u32; 9] = [0xFF0000, 0xFF6A00, 0xFFC800, 0x00E650, 0x00D2E6, 0x1446FF, 0x8C28FF, 0xFF28A0, 0xFFFFFF];
 
@@ -46,7 +46,8 @@ pub fn icon_pixels(size: u32) -> Vec<u8> {
         .collect()
 }
 
-pub fn run(engine: Arc<Engine>, visible: bool) -> Result<(), Box<dyn std::error::Error>> {
+/// `arg` : premier argument de la ligne de commande.
+pub fn run(engine: Arc<Engine>, arg: &str) -> Result<(), Box<dyn std::error::Error>> {
     let app = App::new()?;
     let icon = SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(&icon_pixels(64), 64, 64);
     app.set_app_icon(Image::from_rgba8(icon));
@@ -78,7 +79,10 @@ pub fn run(engine: Arc<Engine>, visible: bool) -> Result<(), Box<dyn std::error:
     wire_devices(&app, &engine, save.clone());
     wire_calibration(&app, &engine, save.clone());
     wire_profiles(&app, &engine, save.clone());
-    wire_settings(&app);
+    wire_settings(&app, &engine, save.clone());
+    let (processor, card) = system::hardware_names();
+    app.set_cpu_name(processor.into());
+    app.set_gpu_name(card.into());
     airflow_ui::wire(&app, &engine, save.clone());
     // réglages changés ailleurs : jeu, raccourci, import
     let changed = {
@@ -162,7 +166,14 @@ pub fn run(engine: Arc<Engine>, visible: bool) -> Result<(), Box<dyn std::error:
         let engine = engine.clone();
         std::thread::spawn(move || auto::run(&engine, tray::changed));
     }
-    if visible {
+    {
+        let (engine, arg) = (engine.clone(), arg.to_string());
+        std::thread::spawn(move || update::run(&engine, &arg));
+    }
+    if arg == update::DONE || arg == update::FAILED {
+        app.set_page(SETTINGS_PAGE);
+    }
+    if arg != "--reduit" {
         show();
     }
     // une erreur d'affichage passagère (écran éteint, pilote relancé) ne ferme pas Lueur
@@ -216,6 +227,7 @@ fn push_config(app: &App, engine: &Engine) {
     app.set_curve(c.cooling.preset as i32);
     app.set_pump_mode(c.cooling.pump as i32);
     app.set_autostart(system::autostart());
+    app.set_updates_daily(c.updates);
     if app.get_capturing() < -1 {
         auto_ui::sync_keys(&c);
     }
@@ -292,6 +304,7 @@ fn push_status(app: &App, engine: &Engine, zones: &VecModel<ZoneItem>, devices: 
         app.set_hidden_zones(ModelRc::new(VecModel::from(hidden)));
     }
     push_profiles(app, engine);
+    update::push(app);
     if app.get_page() == SETTINGS_PAGE {
         app.set_lights_key(auto_ui::key_label(cfg.lights_hotkey).into());
         app.set_game(engine.game().unwrap_or_default().into());
@@ -635,7 +648,19 @@ fn push_profiles(app: &App, engine: &Engine) {
     }
 }
 
-fn wire_settings(app: &App) {
+fn wire_settings(app: &App, engine: &Arc<Engine>, save: impl Fn() + Clone + 'static) {
+    app.set_version(update::VERSION.into());
+    let engine = engine.clone();
+    app.on_updates_toggled(move |on| {
+        engine.update(|c| c.updates = on);
+        save();
+    });
+    let weak = app.as_weak();
+    app.on_update_clicked(move || {
+        let a = weak.unwrap();
+        if a.get_update_version().is_empty() { update::check_now() } else { update::install_now() }
+        a.set_update_busy(true);
+    });
     let weak = app.as_weak();
     app.on_autostart_toggled(move |on| {
         let a = weak.unwrap();

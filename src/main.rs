@@ -16,10 +16,12 @@ mod fan_link;
 mod hotkeys;
 mod journal;
 mod ram_link;
+mod signed;
 mod system;
 mod tray;
 mod types;
 mod ui;
+mod update;
 
 use system::Signal;
 
@@ -40,9 +42,9 @@ fn main() {
         return Signal::new(SHOW).raise();
     }
     journal::watch_panics();
-    journal::log(&format!("démarrage {}", env!("CARGO_PKG_VERSION")));
+    journal::log(&format!("démarrage {}", update::VERSION));
     let (engine, threads) = engine::Engine::start(config::Config::load());
-    if let Err(e) = ui::run(engine.clone(), arg != "--reduit") {
+    if let Err(e) = ui::run(engine.clone(), &arg) {
         journal::log(&format!("ERREUR de l'interface : {e}"));
     }
     let _ = engine.config().save();

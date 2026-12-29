@@ -2,7 +2,7 @@
 
 use crate::devices::sys::wide;
 use std::ffi::c_void;
-use winreg::enums::HKEY_CURRENT_USER;
+use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
 use winreg::RegKey;
 
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -19,6 +19,24 @@ pub fn set_autostart(on: bool) -> std::io::Result<()> {
     } else {
         key.delete_value("Lueur")
     }
+}
+
+/// Processeur et carte graphique, en court : « Ryzen 9 3900X », « RTX 3080 ».
+pub fn hardware_names() -> (String, String) {
+    let read = |key: &str, value: &str| {
+        let name = RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey(key).and_then(|k| k.get_value::<String, _>(value));
+        short_name(&name.unwrap_or_default())
+    };
+    (
+        read(r"HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString"),
+        read(r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}\0000", "DriverDesc"),
+    )
+}
+
+fn short_name(name: &str) -> String {
+    const NOISE: [&str; 6] = ["AMD", "NVIDIA", "GeForce", "Intel(R)", "Core(TM)", "Processor"];
+    let words = name.split_whitespace().take_while(|w| *w != "CPU" && *w != "@").filter(|w| !NOISE.contains(w) && !w.ends_with("-Core"));
+    words.collect::<Vec<_>>().join(" ")
 }
 
 pub fn dynamic_lighting() -> bool {
@@ -367,6 +385,13 @@ mod tests {
     fn process_entry_layout() {
         assert_eq!(std::mem::size_of::<ProcessEntry>(), 568);
         assert_eq!(std::mem::size_of::<FileDialog>(), 152);
+    }
+
+    #[test]
+    fn hardware_names_are_short() {
+        assert_eq!(short_name("AMD Ryzen 9 3900X 12-Core Processor            "), "Ryzen 9 3900X");
+        assert_eq!(short_name("NVIDIA GeForce RTX 3080"), "RTX 3080");
+        assert_eq!(short_name("Intel(R) Core(TM) i7-9700K CPU @ 3.60GHz"), "i7-9700K");
     }
 
     #[test]

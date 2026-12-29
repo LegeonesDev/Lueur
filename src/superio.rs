@@ -14,6 +14,9 @@ const MODULE: &[u8] = include_bytes!("../assets/LpcIO.bin");
 /// Identifiant du NCT6797D, monté sur les cartes MSI X570.
 const NCT6797D: u16 = 0xD451;
 const MONITOR: u64 = 0x0B;
+/// Cartes MSI dont l'ordre des prises est connu (MPG X570 Gaming Pro Carbon et Plus).
+/// Ailleurs, « SYS_FAN1 » pourrait être une pompe : on ne pilote rien.
+const BOARDS: [&str; 2] = ["MS-7B93", "MS-7C37"];
 
 /// Ordre des prises relevé sur la MSI X570 Gaming Plus.
 const NAMES: [&str; 7] = ["PUMP_FAN", "CPU_FAN", HEADERS[0], HEADERS[1], HEADERS[2], HEADERS[3], "Chipset"];
@@ -112,6 +115,15 @@ impl Chip {
         let speed = rpm(self.read(COUNT[i])?, self.read(COUNT[i] + 1)?);
         Ok((speed, (self.read(DUTY[i])? as u32 * 100 / 255) as u8))
     }
+}
+
+fn known_board(name: &str) -> bool {
+    BOARDS.iter().any(|b| name.contains(b))
+}
+
+fn board() -> String {
+    let key = winreg::RegKey::predef(winreg::enums::HKEY_LOCAL_MACHINE).open_subkey(r"HARDWARE\DESCRIPTION\System\BIOS");
+    key.and_then(|k| k.get_value("BaseBoardProduct")).unwrap_or_default()
 }
 
 fn writable(reg: u16) -> bool {
@@ -270,6 +282,8 @@ impl Drop for Fans {
 
 /// Obéit à Lueur jusqu'à la fermeture du canal, puis rend la main au BIOS.
 pub fn serve(link: &sys::Pipe) -> Result<()> {
+    let board = board();
+    ensure!(known_board(&board), "carte mère non prise en charge ({board})");
     let mut fans = Fans::open()?;
     let cpu = Cpu::open().ok();
     link.write(format!("{}\n", fan_link::HELLO).as_bytes())?;
@@ -312,6 +326,12 @@ mod tests {
     fn fan_counter() {
         assert_eq!((rpm(0xFF, 0x1F), rpm(0, 0)), (0, 0));
         assert_eq!(rpm((1350u32 >> 5) as u8, (1350 & 0x1F) as u8), 1000);
+    }
+
+    #[test]
+    fn only_known_boards_are_driven() {
+        assert!(known_board("MPG X570 GAMING PRO CARBON WIFI (MS-7B93)"));
+        assert!(!known_board("ROG STRIX X570-E GAMING") && !known_board(""));
     }
 
     #[test]
