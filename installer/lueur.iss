@@ -71,6 +71,9 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 Filename: "{app}\{#Exe}"; Description: "Lancer Lueur"; Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]
+; dossiers d'une copie faite à la main avant l'installeur
+Type: dirifempty; Name: "{app}\assistant"
+Type: dirifempty; Name: "{app}"
 Type: filesandordirs; Name: "{localappdata}\Lueur\maj"
 Type: dirifempty; Name: "{localappdata}\Lueur"
 
