@@ -32,6 +32,8 @@ SolidCompression=yes
 WizardStyle=modern dynamic
 WizardSmallImageFile=..\site\icone.png
 WizardImageFile=..\site\icone.png
+WizardSmallImageFileDynamicDark=..\site\icone.png
+WizardImageFileDynamicDark=..\site\icone.png
 ; Lueur est fermé proprement plus bas, pour rendre les ventilateurs au BIOS
 CloseApplications=no
 
