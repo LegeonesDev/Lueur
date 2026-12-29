@@ -577,6 +577,14 @@ export component App inherits Window {
     in-out property <bool> update-busy;
     in-out property <bool> updates-daily;
     callback updates-toggled(bool);
+    in-out property <bool> openrgb;
+    in property <bool> openrgb-missing;
+    in-out property <bool> share;
+    in property <string> share-preview;
+    property <bool> share-open;
+    callback openrgb-toggled(bool);
+    callback openrgb-install();
+    callback share-toggled(bool);
     callback update-clicked();
 
     callback effect-picked(int);
@@ -1148,25 +1156,61 @@ export component App inherits Window {
             if root.page == 3 && root.calibrating == "": VerticalLayout {
                 spacing: 12px;
                 Title { text: "Appareils"; }
-                for d in root.devices: Panel {
-                    height: 74px;
-                    HorizontalLayout {
-                        padding: 16px;
-                        spacing: 16px;
-                        VerticalLayout { alignment: center; Rectangle { width: 10px; height: 10px; border-radius: 5px; background: d.online ? #5fd38d : #555c6e; } }
-                        VerticalLayout {
-                            alignment: center;
-                            spacing: 3px;
-                            horizontal-stretch: 1;
-                            Text { text: d.name; color: Theme.text; font-weight: 600; overflow: elide; }
-                            Label { text: d.message; overflow: elide; }
+                ScrollView {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        alignment: start;
+                        spacing: 12px;
+                        Panel {
+                            VerticalLayout {
+                                padding: 16px;
+                                spacing: 12px;
+                                HorizontalLayout {
+                                    spacing: 16px;
+                                    VerticalLayout {
+                                        spacing: 3px;
+                                        horizontal-stretch: 1;
+                                        Text { text: "Autres marques, avec OpenRGB"; color: Theme.text; font-weight: 600; }
+                                        Label { text: "Pilote les lumières des appareils que Lueur ne connaît pas. OpenRGB tourne alors en plus, sans fenêtre."; wrap: word-wrap; }
+                                    }
+                                    if root.openrgb-missing: VerticalLayout { alignment: center; Pill { text: "Installer OpenRGB"; active: true; clicked => { root.openrgb-install(); } } }
+                                    VerticalLayout { alignment: center; Switch { checked <=> root.openrgb; accessible-label: "Piloter les autres marques avec OpenRGB"; toggled => { root.openrgb-toggled(self.checked); } } }
+                                }
+                                if root.openrgb: Rectangle { height: 1px; background: Theme.line; }
+                                if root.openrgb: HorizontalLayout {
+                                    spacing: 16px;
+                                    VerticalLayout {
+                                        spacing: 3px;
+                                        horizontal-stretch: 1;
+                                        Text { text: "Signaler ces modèles, pour que Lueur les gère un jour lui-même"; color: Theme.text; }
+                                        Label { text: "Envoie leur modèle, leurs zones et leurs modes à lueur.legeones.fr. Ni ton nom, ni numéro de série."; wrap: word-wrap; }
+                                    }
+                                    if root.share-preview != "": VerticalLayout { alignment: center; Pill { text: root.share-open ? "Masquer" : "Voir ce qui part"; clicked => { root.share-open = !root.share-open; } } }
+                                    VerticalLayout { alignment: center; Switch { checked <=> root.share; accessible-label: "Signaler les modèles non gérés"; toggled => { root.share-toggled(self.checked); } } }
+                                }
+                                if root.openrgb && root.share-open && root.share-preview != "": Label { text: root.share-preview; wrap: word-wrap; }
+                            }
                         }
-                        VerticalLayout { alignment: center; Setting { width: 270px; text: "Luminosité"; unit: " %"; value: d.brightness; changed(v) => { root.device-dimmed(d.id, v); } } }
-                        VerticalLayout { alignment: center; Pill { text: "Couleurs"; clicked => { root.calibrate(d.id); } } }
-                        VerticalLayout { alignment: center; Switch { checked: d.enabled; accessible-label: d.name; toggled => { root.device-toggled(d.id, self.checked); } } }
+                        for d in root.devices: Panel {
+                            height: 74px;
+                            HorizontalLayout {
+                                padding: 16px;
+                                spacing: 16px;
+                                VerticalLayout { alignment: center; Rectangle { width: 10px; height: 10px; border-radius: 5px; background: d.online ? #5fd38d : #555c6e; } }
+                                VerticalLayout {
+                                    alignment: center;
+                                    spacing: 3px;
+                                    horizontal-stretch: 1;
+                                    Text { text: d.name; color: Theme.text; font-weight: 600; overflow: elide; }
+                                    Label { text: d.message; overflow: elide; }
+                                }
+                                VerticalLayout { alignment: center; Setting { width: 270px; text: "Luminosité"; unit: " %"; value: d.brightness; changed(v) => { root.device-dimmed(d.id, v); } } }
+                                VerticalLayout { alignment: center; Pill { text: "Couleurs"; clicked => { root.calibrate(d.id); } } }
+                                VerticalLayout { alignment: center; Switch { checked: d.enabled; accessible-label: d.name; toggled => { root.device-toggled(d.id, self.checked); } } }
+                            }
+                        }
                     }
                 }
-                Rectangle { vertical-stretch: 1; }
             }
 
             if root.page == 4: VerticalLayout {

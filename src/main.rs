@@ -16,6 +16,7 @@ mod fan_link;
 mod hotkeys;
 mod journal;
 mod ram_link;
+mod share;
 mod signed;
 mod system;
 mod tray;
@@ -50,12 +51,14 @@ fn main() {
     let _ = engine.config().save();
     engine.stop();
     threads.into_iter().for_each(|t| drop(t.join()));
+    devices::openrgb::stop();
     journal::log("fermeture");
 }
 
 /// Liste les appareils sans rien y écrire.
 fn scan() {
-    for d in devices::DRIVERS {
+    // la passerelle lancerait OpenRGB et changerait des modes
+    for d in devices::DRIVERS.iter().filter(|d| d.id != devices::openrgb::ID) {
         match (d.open)() {
             Ok(dev) => println!("OK  {:<30} {}", d.name, dev.details()),
             Err(e) => println!("--  {:<30} {e:#}", d.name),

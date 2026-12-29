@@ -47,6 +47,8 @@ try {
   Assert-Ok 'compilation'
 } finally { Remove-Item Env:\CARGO_ENCODED_RUSTFLAGS }
 Receive-Job $tests -Wait -AutoRemoveJob
+python -I "$racine\site\collecte\essai.py" | Out-Null
+Assert-Ok 'essai de la collecte'
 $exe = "$sortie\release"
 $texte = [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes("$exe\lueur.exe") + [IO.File]::ReadAllBytes("$exe\lueur-ram.exe"))
 if ($texte.IndexOf("Users\$env:USERNAME", [StringComparison]::OrdinalIgnoreCase) -ge 0) { throw 'le programme contient un chemin de ce PC' }
@@ -82,13 +84,14 @@ if ($SansEnvoi) { return }
 
 # --- envoi : l'installeur d'abord, la page et version.json seulement quand il est en place
 Write-Host 'Envoi sur le VPS'
-& $ssh $Serveur 'rm -rf ~/lueur/envoi && mkdir -p ~/lueur/envoi ~/lueur/site/telecharger'
+& $ssh $Serveur 'rm -rf ~/lueur/envoi && mkdir -p ~/lueur/envoi ~/lueur/site/telecharger ~/lueur/collecte ~/lueur/donnees'
 Assert-Ok 'connexion au VPS'
 & $scp -q -r "$dossier\." "${Serveur}:lueur/envoi/"
 Assert-Ok 'envoi'
 & $scp -q "$racine\site\docker-compose.yml" "${Serveur}:lueur/"
+& $scp -q "$racine\site\collecte\serveur.py" "${Serveur}:lueur/collecte/"
 Assert-Ok 'envoi du conteneur'
-& $ssh $Serveur 'cd ~/lueur && chmod -R a+rX envoi && mv envoi/telecharger/* site/telecharger/ && mv envoi/*.png site/ && mv envoi/index.html site/ && mv envoi/version.json site/ && rm -r envoi && docker compose up -d --quiet-pull 2>&1'
+& $ssh $Serveur 'cd ~/lueur && chmod -R a+rX envoi && mv envoi/telecharger/* site/telecharger/ && mv envoi/*.png site/ && mv envoi/index.html site/ && mv envoi/version.json site/ && rm -r envoi && chmod a+r collecte/serveur.py && docker compose up -d --quiet-pull 2>&1 && docker compose restart collecte 2>&1'
 Assert-Ok 'mise en place'
 
 # --- vérification depuis internet, comme le ferait Lueur

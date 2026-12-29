@@ -29,6 +29,38 @@ services:
       traefik.http.routers.lueur-http.entryPoints: http
       traefik.http.routers.lueur-http.middlewares: lueur-https
       traefik.http.middlewares.lueur-https.redirectscheme.scheme: https
+  # Modèles signalés par Lueur (src/share.rs) : une base SQLite dans ~/lueur/donnees
+  collecte:
+    image: python:3-alpine
+    command: python -I /app/serveur.py
+    restart: unless-stopped
+    user: "1001:1001"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: [/tmp]
+    volumes:
+      - ./collecte:/app:ro
+      - ./donnees:/donnees
+    networks: [coolify]
+    mem_limit: 128m
+    pids_limit: 64
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/sante"]
+      interval: 60s
+      start_period: 30s
+      start_interval: 2s
+    labels:
+      traefik.enable: "true"
+      traefik.http.services.lueur-collecte.loadbalancer.server.port: "8080"
+      traefik.http.routers.lueur-collecte.rule: Host(`lueur.legeones.fr`) && Path(`/api/appareils`)
+      traefik.http.routers.lueur-collecte.entryPoints: https
+      traefik.http.routers.lueur-collecte.tls.certresolver: letsencrypt
+      traefik.http.routers.lueur-collecte.service: lueur-collecte
+      traefik.http.routers.lueur-collecte.middlewares: lueur-debit
+      traefik.http.middlewares.lueur-debit.ratelimit.average: "6"
+      traefik.http.middlewares.lueur-debit.ratelimit.period: 1m
+      traefik.http.middlewares.lueur-debit.ratelimit.burst: "6"
 networks:
   coolify:
     external: true

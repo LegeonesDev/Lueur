@@ -71,7 +71,7 @@ fn file_name(version: &str) -> String {
 }
 
 /// `LUEUR_SITE` sert aux essais ; la signature reste vérifiée.
-fn site() -> String {
+pub fn site() -> String {
     std::env::var("LUEUR_SITE").unwrap_or_else(|_| SITE.into())
 }
 
@@ -80,7 +80,7 @@ fn folder() -> PathBuf {
 }
 
 /// curl est fourni avec Windows : proxy et certificats du système, sans bibliothèque en plus.
-fn curl(url: &str, limit: Duration, max: u64) -> Command {
+pub fn curl(url: &str, limit: Duration, max: u64) -> Command {
     let mut c = Command::new(r"C:\Windows\System32\curl.exe");
     c.args(["-q", "--silent", "--show-error", "--fail", "--connect-timeout", "15"]);
     c.args(["--proto", if url.starts_with("http://127.0.0.1") { "=http" } else { "=https" }]);

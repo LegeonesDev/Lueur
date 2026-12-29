@@ -4,7 +4,7 @@
 use crate::case_fans::CaseFans;
 use crate::config::Config;
 use crate::cooling::CoolingStatus;
-use crate::devices::{msi_gpu::NvGpu, Driver, RgbDevice, Zone, DRIVERS};
+use crate::devices::{msi_gpu::NvGpu, openrgb, Driver, RgbDevice, Zone, DRIVERS};
 use crate::effects::{self, Clock, Kind, Point};
 use crate::types::Rgb;
 use std::collections::VecDeque;
@@ -19,6 +19,8 @@ const FRAME: Duration = Duration::from_millis(33);
 const COOLING_PERIOD: Duration = Duration::from_secs(2);
 const BATTERY_PERIOD: Duration = Duration::from_secs(300);
 const COOLING_REAPPLY: Duration = Duration::from_secs(60);
+/// Message de la passerelle quand elle est désactivée.
+const OFF: &str = "désactivé";
 /// Un trou plus long que ça = le PC sort de veille.
 const SLEEP_GAP: Duration = Duration::from_secs(10);
 
@@ -305,10 +307,24 @@ impl Engine {
         }
     }
 
+    /// La passerelle OpenRGB ne sert que si l'utilisateur l'a activée.
+    fn wanted(&self, slot: &Slot) -> bool {
+        slot.driver.id != openrgb::ID || self.config().openrgb
+    }
+
     fn device_loop(&self, index: usize) {
         let slot = &self.slots[index];
         let mut failures = 0u32;
         while !self.quit.load(Relaxed) {
+            if !self.wanted(slot) {
+                if slot.state().message != OFF {
+                    openrgb::stop();
+                    self.set_status(slot, false, OFF.into(), Some(vec![]));
+                }
+                failures = 0;
+                self.sleep(slot, Duration::from_secs(1));
+                continue;
+            }
             match (slot.driver.open)() {
                 Ok(mut dev) => {
                     self.set_status(slot, true, dev.details(), Some(dev.zones()));
@@ -350,7 +366,7 @@ impl Engine {
         let mut was_enabled = true;
         let mut battery_at = None::<Instant>;
         while !self.quit.load(Relaxed) {
-            if last_loop.elapsed() > SLEEP_GAP {
+            if last_loop.elapsed() > SLEEP_GAP || !self.wanted(slot) {
                 return Ok(());
             }
             last_loop = Instant::now();
@@ -410,7 +426,7 @@ impl Engine {
     /// Éclairage désactivé pour cet appareil ; le refroidissement continue.
     fn wait_enabled(&self, slot: &Slot, dev: &mut dyn RgbDevice) -> anyhow::Result<()> {
         let (mut rev_done, mut at) = (0, Instant::now());
-        while !self.quit.load(Relaxed) && !self.config().device(slot.driver.id).enabled {
+        while !self.quit.load(Relaxed) && self.wanted(slot) && !self.config().device(slot.driver.id).enabled {
             if slot.driver.id == "hydro" {
                 let rev = self.cooling_rev.load(Relaxed);
                 let apply = rev != rev_done || at.elapsed() > COOLING_REAPPLY;

@@ -120,6 +120,19 @@ pub fn install_helper() {
     });
 }
 
+/// Installe OpenRGB avec le gestionnaire de paquets de Windows, qui vérifie le fichier ;
+/// à défaut, ouvre son site.
+pub fn install_openrgb() {
+    std::thread::spawn(|| {
+        let open = |file: &str, args: &str| unsafe {
+            ShellExecuteW(std::ptr::null_mut(), wide("open").as_ptr(), wide(file).as_ptr(), wide(args).as_ptr(), std::ptr::null(), 1) > 32
+        };
+        if !open("winget.exe", "install --exact --id OpenRGB.OpenRGB --source winget") {
+            open("https://openrgb.org/releases.html", "");
+        }
+    });
+}
+
 #[link(name = "dwmapi")]
 extern "system" {
     fn DwmSetWindowAttribute(h: Handle, attr: u32, v: *const u32, size: u32) -> i32;
@@ -221,9 +234,10 @@ pub fn processes() -> Vec<(u32, String)> {
     found
 }
 
-pub fn conflicts() -> String {
+/// `openrgb` : OpenRGB travaille avec Lueur, ce n'est pas un rival.
+pub fn conflicts(openrgb: bool) -> String {
     let running = processes();
-    let found: Vec<&str> = RIVALS.iter().filter(|r| running.iter().any(|p| p.1 == r.0)).map(|r| r.1).collect();
+    let found: Vec<&str> = RIVALS.iter().filter(|r| !(openrgb && r.0 == "openrgb.exe") && running.iter().any(|p| p.1 == r.0)).map(|r| r.1).collect();
     found.join(", ")
 }
 

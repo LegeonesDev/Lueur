@@ -14,7 +14,7 @@ Contrôle RGB et refroidissement léger pour Windows, en Rust (interface Slint).
 
 « Testé » : l'appareil accepte les commandes. L'ordre des LED reste à confirmer à l'œil.
 
-Lueur ne reconnaît que ces modèles exacts, et n'écrit jamais dans un appareil inconnu. Installer : <https://lueur.legeones.fr>.
+Lueur ne pilote lui-même que ces modèles exacts. Pour les autres, voir « Autres marques ». Installer : <https://lueur.legeones.fr>.
 
 ## Commandes
 
@@ -66,12 +66,31 @@ Toute modification de `src/bin/lueur-ram.rs`, `src/pawn.rs`, `src/cpu.rs`, `src/
 
 `cargo build --profile essai` compile plus vite pour les essais.
 
+## Autres marques, avec OpenRGB
+
+- En option (Appareils), désactivé au départ. `src/devices/openrgb.rs` parle à OpenRGB (port 6742) et le lance sans fenêtre s'il est installé et fermé. Il le referme s'il l'a lancé.
+- Seulement les appareils qui ont un mode « Direct » sans enregistrement automatique. Rien n'est jamais enregistré dans l'appareil.
+- `native()` écarte ce que Lueur pilote lui-même : les deux ne doivent pas écrire en même temps.
+- À l'arrêt, ces appareils gardent la dernière image : OpenRGB ne sait pas rendre la main au firmware.
+- Essai : `LUEUR_OPENRGB=127.0.0.1:port` et, pour qu'il soit lancé par Lueur, `LUEUR_OPENRGB_EXE=chemin`, avec les appareils virtuels d'OpenRGB (`DebugDevices`).
+
+### Signalement des modèles et nouveaux pilotes
+
+Avec l'accord de l'utilisateur (second interrupteur), `src/share.rs` envoie une fois chaque modèle non géré à `https://lueur.legeones.fr/api/appareils` : nom, marque, type, identifiants USB ou adresse I2C, zones, modes. Jamais de numéro de série ni de nom d'utilisateur, et rien pour les lampes réseau. `site/collecte/serveur.py` les compte dans `~/lueur/donnees` sur le VPS, sans adresse IP. L'adresse est publique : un compte se falsifie, c'est une indication.
+
+Pour couvrir un modèle signalé :
+
+1. `scripts\appareils.ps1` : les modèles, les plus fréquents d'abord (`-Json` pour les zones et les LED).
+2. Écrire `src/devices/<modèle>.rs` d'après le contrôleur d'OpenRGB (même licence), limité à ses identifiants exacts, et le déclarer dans `DRIVERS`.
+3. Ajouter ses identifiants dans `openrgb::native` : la passerelle le laisse alors au nouveau pilote.
+4. Le faire essayer à quelqu'un qui a l'appareil, puis publier.
+
 ## Installeur, site et mises à jour
 
 - `installer/lueur.iss` (Inno Setup) : installe dans `%LOCALAPPDATA%\Programs\Lueur`, sans droits administrateur. `lueur-ram.exe` et `installer-ram.ps1` vont dans son dossier `assistant` (bouton « Autoriser l'accès »).
 - `src/update.rs` : lit `https://lueur.legeones.fr/version.json` une fois par jour, télécharge l'installeur, vérifie sa signature (`src/signed.rs`), le lance sans fenêtre puis se ferme ; l'installeur relance Lueur, même en cas d'échec.
 - La signature Ed25519 couvre la version et le fichier. Clé publique : `assets/publication.pub`. Clé secrète : `%USERPROFILE%\.lueur\publication.cle`, jamais dans le dépôt. **Sans elle, les Lueur déjà installés refusent toute nouvelle version** : elle doit être sauvegardée ailleurs.
-- `site/` : page de téléchargement et `docker-compose.yml` du VPS (`~/lueur`, derrière le Traefik de Coolify).
+- `site/` : page de téléchargement, collecte des modèles signalés et `docker-compose.yml` du VPS (`~/lueur`, derrière le Traefik de Coolify).
 - La licence GPL impose de proposer le code source avec le programme : chaque version est publiée avec son zip.
 
 Publier une version :

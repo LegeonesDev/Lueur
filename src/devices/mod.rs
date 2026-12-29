@@ -6,6 +6,7 @@ pub mod lighting_node;
 pub mod logitech;
 pub mod msi_board;
 pub mod msi_gpu;
+pub mod openrgb;
 pub mod ram;
 pub mod sys;
 
@@ -72,6 +73,8 @@ pub const DRIVERS: &[Driver] = &[
     Driver { id: "ram", name: "G.Skill Trident Z RGB", open: ram::open, gain: NEUTRAL },
     Driver { id: "mouse", name: "Logitech G502 X PLUS", open: logitech::open, gain: NEUTRAL },
     Driver { id: "keyboard", name: "Keychron V6 Ultra 8K", open: keychron::open, gain: NEUTRAL },
+    // en option (Config.openrgb) : tout ce que les pilotes ci-dessus ne couvrent pas
+    Driver { id: openrgb::ID, name: "Autres appareils, avec OpenRGB", open: openrgb::open, gain: NEUTRAL },
 ];
 
 pub fn open_hid(vid: u16, pid: u16, usage_page: Option<u16>, usage: Option<u16>) -> Result<HidDevice> {

@@ -3,9 +3,10 @@
 use crate::config::Profile;
 use crate::cooling::{self, PumpMode};
 use crate::effects::{self, Kind};
+use crate::devices::openrgb;
 use crate::engine::{zone_hidden, zone_name, zone_rect, Engine, Focus, CANVAS};
 use crate::types::Rgb;
-use crate::{airflow::Sim, airflow_ui, auto, auto_ui, chart_ui, hotkeys, journal, system, tray, update};
+use crate::{airflow::Sim, airflow_ui, auto, auto_ui, chart_ui, hotkeys, journal, share, system, tray, update};
 use slint::{Color, ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, Timer, TimerMode, VecModel};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -19,6 +20,7 @@ const FRAME: Duration = Duration::from_millis(66);
 /// Numéro de la page « Flux d'air » dans app.slint.
 const AIR_PAGE: i32 = 6;
 const COOLING_PAGE: i32 = 2;
+const DEVICES_PAGE: i32 = 3;
 pub const SETTINGS_PAGE: i32 = 4;
 const PREVIEW_SCALE: f32 = 2.0;
 const SWATCHES: [u32; 9] = [0xFF0000, 0xFF6A00, 0xFFC800, 0x00E650, 0x00D2E6, 0x1446FF, 0x8C28FF, 0xFF28A0, 0xFFFFFF];
@@ -170,6 +172,10 @@ pub fn run(engine: Arc<Engine>, arg: &str) -> Result<(), Box<dyn std::error::Err
         let (engine, arg) = (engine.clone(), arg.to_string());
         std::thread::spawn(move || update::run(&engine, &arg));
     }
+    {
+        let engine = engine.clone();
+        std::thread::spawn(move || share::run(&engine, tray::changed));
+    }
     if arg == update::DONE || arg == update::FAILED {
         app.set_page(SETTINGS_PAGE);
     }
@@ -228,6 +234,8 @@ fn push_config(app: &App, engine: &Engine) {
     app.set_pump_mode(c.cooling.pump as i32);
     app.set_autostart(system::autostart());
     app.set_updates_daily(c.updates);
+    app.set_openrgb(c.openrgb);
+    app.set_share(c.share);
     if app.get_capturing() < -1 {
         auto_ui::sync_keys(&c);
     }
@@ -258,12 +266,23 @@ pub fn push_status_text(app: &App, engine: &Engine) {
     }
 }
 
+fn openrgb_offline(engine: &Engine) -> bool {
+    engine.slots.iter().any(|s| s.driver.id == openrgb::ID && !s.state().online)
+}
+
 fn push_status(app: &App, engine: &Engine, zones: &VecModel<ZoneItem>, devices: &VecModel<DeviceItem>) {
     let cfg = engine.config();
     push_status_text(app, engine);
 
     let (mut list, mut hidden) = (Vec::new(), Vec::new());
     for (i, slot) in engine.slots.iter().enumerate() {
+        if slot.driver.id == openrgb::ID && !cfg.openrgb {
+            // en option : sa ligne n'apparaît que si elle est activée
+            if devices.row_count() > i {
+                devices.remove(i);
+            }
+            continue;
+        }
         let st = slot.state();
         let dc = cfg.device(slot.driver.id);
         let item = DeviceItem {
@@ -305,10 +324,14 @@ fn push_status(app: &App, engine: &Engine, zones: &VecModel<ZoneItem>, devices: 
     }
     push_profiles(app, engine);
     update::push(app);
+    if app.get_page() == DEVICES_PAGE {
+        app.set_openrgb_missing(cfg.openrgb && !openrgb::installed() && openrgb_offline(engine));
+        app.set_share_preview(if cfg.openrgb { share::preview() } else { String::new() }.into());
+    }
     if app.get_page() == SETTINGS_PAGE {
         app.set_lights_key(auto_ui::key_label(cfg.lights_hotkey).into());
         app.set_game(engine.game().unwrap_or_default().into());
-        app.set_conflicts(system::conflicts().into());
+        app.set_conflicts(system::conflicts(cfg.openrgb).into());
         app.set_dynamic_lighting(system::dynamic_lighting());
     }
 }
@@ -515,6 +538,17 @@ fn wire_devices(app: &App, engine: &Arc<Engine>, save: impl Fn() + Clone + 'stat
         e.update(|c| c.devices.entry(id.to_string()).or_default().enabled = on);
         s();
     });
+    let (e, s) = (engine.clone(), save.clone());
+    app.on_openrgb_toggled(move |on| {
+        e.update(|c| c.openrgb = on);
+        s();
+    });
+    let (e, s) = (engine.clone(), save.clone());
+    app.on_share_toggled(move |on| {
+        e.update(|c| c.share = on);
+        s();
+    });
+    app.on_openrgb_install(system::install_openrgb);
     let e = engine.clone();
     app.on_device_dimmed(move |id, v| {
         e.update(|c| c.devices.entry(id.to_string()).or_default().brightness = v / 100.0);

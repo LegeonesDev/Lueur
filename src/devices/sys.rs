@@ -121,7 +121,7 @@ fn load(dll: &str, symbol: &std::ffi::CStr, flags: u32) -> Option<*mut c_void> {
     }
 }
 
-const HELPER: &str = r"C:\Program Files\Lueur\lueur-ram.exe";
+pub const HELPER: &str = r"C:\Program Files\Lueur\lueur-ram.exe";
 
 /// Lance l'assistant administrateur par sa tâche planifiée et attend sa connexion.
 pub fn start_helper(pipe: &str, task: &str) -> Result<Pipe> {

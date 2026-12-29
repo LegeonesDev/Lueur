@@ -89,6 +89,11 @@ pub struct Config {
     pub lights_hotkey: Option<Hotkey>,
     /// Chercher les mises à jour chaque jour.
     pub updates: bool,
+    /// Piloter les autres appareils avec OpenRGB.
+    pub openrgb: bool,
+    /// Signaler leurs modèles, et ceux qui le sont déjà.
+    pub share: bool,
+    pub shared: BTreeSet<String>,
 }
 
 impl Default for Config {
@@ -107,6 +112,9 @@ impl Default for Config {
             auto: AutoConfig::default(),
             lights_hotkey: None,
             updates: true,
+            openrgb: false,
+            share: false,
+            shared: BTreeSet::new(),
             cooling: CoolingConfig::default(),
         }
     }
@@ -236,6 +244,8 @@ impl Config {
     pub fn export(&self, to: &std::path::Path) -> Result<()> {
         let mut c = self.clone();
         c.auto.before = None;
+        // propres à ce PC
+        (c.share, c.shared) = (false, BTreeSet::new());
         Ok(std::fs::write(to, serde_json::to_string_pretty(&c)?)?)
     }
 
