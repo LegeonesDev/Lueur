@@ -157,29 +157,163 @@ const RIVALS: [(&str, &str); 6] = [
     ("msi center.exe", "MSI Center"),
 ];
 
-pub fn conflicts() -> String {
+/// Programmes en cours : numéro et nom en minuscules.
+pub fn processes() -> Vec<(u32, String)> {
     let mut found = Vec::new();
     unsafe {
         let snap = CreateToolhelp32Snapshot(2, 0);
         if snap as isize == -1 {
-            return String::new();
+            return found;
         }
         let mut e: ProcessEntry = std::mem::zeroed();
         e.size = std::mem::size_of::<ProcessEntry>() as u32;
         let mut ok = Process32FirstW(snap, &mut e);
         while ok != 0 {
             let len = e.name.iter().position(|c| *c == 0).unwrap_or(260);
-            let name = String::from_utf16_lossy(&e.name[..len]).to_lowercase();
-            if let Some((_, label)) = RIVALS.iter().find(|r| r.0 == name) {
-                if !found.contains(label) {
-                    found.push(*label);
-                }
-            }
+            found.push((e.pid, String::from_utf16_lossy(&e.name[..len]).to_lowercase()));
             ok = Process32NextW(snap, &mut e);
         }
         CloseHandle(snap);
     }
+    found
+}
+
+pub fn conflicts() -> String {
+    let running = processes();
+    let found: Vec<&str> = RIVALS.iter().filter(|r| running.iter().any(|p| p.1 == r.0)).map(|r| r.1).collect();
     found.join(", ")
+}
+
+#[link(name = "user32")]
+extern "system" {
+    fn GetWindowThreadProcessId(h: Handle, pid: *mut u32) -> u32;
+    fn GetLastInputInfo(info: *mut [u32; 2]) -> i32;
+}
+#[link(name = "kernel32")]
+extern "system" {
+    fn OpenProcess(access: u32, inherit: i32, pid: u32) -> Handle;
+    fn QueryFullProcessImageNameW(h: Handle, flags: u32, name: *mut u16, size: *mut u32) -> i32;
+    fn GetTickCount() -> u32;
+}
+#[link(name = "shell32")]
+extern "system" {
+    fn SHQueryUserNotificationState(state: *mut i32) -> i32;
+}
+#[link(name = "wtsapi32")]
+extern "system" {
+    fn WTSQuerySessionInformationW(server: Handle, session: u32, class: i32, buf: *mut *mut i32, bytes: *mut u32) -> i32;
+    fn WTSFreeMemory(p: *mut i32);
+}
+#[link(name = "comdlg32")]
+extern "system" {
+    fn GetSaveFileNameW(o: *mut FileDialog) -> i32;
+    fn GetOpenFileNameW(o: *mut FileDialog) -> i32;
+}
+
+/// Numéro et chemin du programme au premier plan.
+pub fn foreground_program() -> Option<(u32, String)> {
+    let mut pid = 0;
+    let (mut path, mut size) = ([0u16; 1024], 1024);
+    unsafe {
+        GetWindowThreadProcessId(GetForegroundWindow(), &mut pid);
+        // droit minimal : lire le nom
+        let h = if pid == 0 { std::ptr::null_mut() } else { OpenProcess(0x1000, 0, pid) };
+        if h.is_null() {
+            return None;
+        }
+        let ok = QueryFullProcessImageNameW(h, 0, path.as_mut_ptr(), &mut size);
+        CloseHandle(h);
+        (ok != 0).then(|| (pid, String::from_utf16_lossy(&path[..size as usize])))
+    }
+}
+
+/// Jeux que Windows a déjà reconnus, chemins en minuscules.
+pub fn known_games() -> Vec<String> {
+    let Ok(root) = RegKey::predef(HKEY_CURRENT_USER).open_subkey(r"System\GameConfigStore\Children") else { return vec![] };
+    let path = |k: String| root.open_subkey(k).ok()?.get_value::<String, _>("MatchedExeFullPath").ok();
+    root.enum_keys().flatten().filter_map(path).map(|p| p.to_lowercase()).collect()
+}
+
+/// Temps depuis la dernière action au clavier ou à la souris.
+pub fn idle_time() -> std::time::Duration {
+    let mut info = [8, 0];
+    let ok = unsafe { GetLastInputInfo(&mut info) } != 0;
+    let ms = if ok { unsafe { GetTickCount() }.wrapping_sub(info[1]) } else { 0 };
+    std::time::Duration::from_millis(ms as u64)
+}
+
+/// Film, présentation ou jeu en plein écran.
+pub fn fullscreen() -> bool {
+    let mut state = 0;
+    unsafe { SHQueryUserNotificationState(&mut state) };
+    (2..=4).contains(&state)
+}
+
+pub fn locked() -> bool {
+    let (mut p, mut size) = (std::ptr::null_mut::<i32>(), 0);
+    unsafe {
+        // WTSSessionInfoEx : niveau, alignement, session, état, puis 0 = verrouillée
+        if WTSQuerySessionInformationW(std::ptr::null_mut(), u32::MAX, 25, &mut p, &mut size) == 0 || p.is_null() {
+            return false;
+        }
+        let locked = size >= 20 && *p == 1 && *p.add(4) == 0;
+        WTSFreeMemory(p);
+        locked
+    }
+}
+
+/// OPENFILENAMEW
+#[repr(C)]
+struct FileDialog {
+    size: u32,
+    owner: Handle,
+    instance: Handle,
+    filter: *const u16,
+    custom: *mut u16,
+    custom_max: u32,
+    filter_index: u32,
+    file: *mut u16,
+    file_max: u32,
+    title_out: *mut u16,
+    title_max: u32,
+    dir: *const u16,
+    title: *const u16,
+    flags: u32,
+    offsets: [u16; 2],
+    extension: *const u16,
+    data: isize,
+    hook: Handle,
+    template: *const u16,
+    reserved: Handle,
+    reserved2: u32,
+    flags_ex: u32,
+}
+
+/// Fenêtre « Enregistrer » ou « Ouvrir » ; bloque jusqu'à la réponse.
+pub fn pick_file(save: bool) -> Option<std::path::PathBuf> {
+    // écraser demande confirmation, le dossier courant ne change pas
+    const SAVE: u32 = 0x2 | 0x8 | 0x4 | 0x800;
+    const OPEN: u32 = 0x8 | 0x4 | 0x800 | 0x1000;
+    let filter = wide("Réglages de Lueur (*.json)\0*.json\0");
+    let extension = wide("json");
+    let title = wide(if save { "Enregistrer les réglages de Lueur" } else { "Importer des réglages de Lueur" });
+    let mut file = [0u16; 1024];
+    if save {
+        let name = wide("Lueur.json");
+        file[..name.len()].copy_from_slice(&name);
+    }
+    unsafe {
+        let mut o: FileDialog = std::mem::zeroed();
+        o.size = std::mem::size_of::<FileDialog>() as u32;
+        o.owner = window("Lueur");
+        (o.filter, o.file, o.file_max) = (filter.as_ptr(), file.as_mut_ptr(), 1024);
+        (o.title, o.extension, o.flags) = (title.as_ptr(), extension.as_ptr(), if save { SAVE } else { OPEN });
+        if (if save { GetSaveFileNameW(&mut o) } else { GetOpenFileNameW(&mut o) }) == 0 {
+            return None;
+        }
+    }
+    let len = file.iter().position(|c| *c == 0)?;
+    Some(String::from_utf16_lossy(&file[..len]).into())
 }
 
 /// Signal entre instances : « montre-toi » ou « quitte ».
@@ -207,5 +341,13 @@ mod tests {
     #[test]
     fn process_entry_layout() {
         assert_eq!(std::mem::size_of::<ProcessEntry>(), 568);
+        assert_eq!(std::mem::size_of::<FileDialog>(), 152);
+    }
+
+    #[test]
+    fn session_queries_answer() {
+        assert!(!processes().is_empty());
+        assert!(idle_time().as_secs() < 60 * 60 * 24 * 50);
+        println!("verrouillé {} plein écran {} jeux {}", locked(), fullscreen(), known_games().len());
     }
 }

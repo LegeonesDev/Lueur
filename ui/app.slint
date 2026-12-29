@@ -2,10 +2,11 @@ import { Slider, Switch, ScrollView, LineEdit, Palette } from "std-widgets.slint
 
 export struct EffectItem { name: string, from: color, to: color, colors: int, speed: bool, shape: bool }
 // Profil en cours de modification
-export struct Draft { lights: bool, brightness: float, effect: int, speed: float, scale: float, angle: float, color1: color, color2: color, cooling: bool, curve: int, pump: int }
+export struct Draft { lights: bool, brightness: float, effect: int, speed: float, scale: float, angle: float, color1: color, color2: color, cooling: bool, curve: int, pump: int, trim0: float, trim1: float, trim2: float, trim3: float, trim4: float }
+export struct CurvePoint { x: float, temp: int, duty: int }
 export struct ZoneItem { key: string, name: string, x: float, y: float, w: float, h: float }
 export struct DeviceItem { id: string, name: string, message: string, online: bool, enabled: bool, brightness: float }
-export struct ProfileItem { name: string, summary: string, active: bool }
+export struct ProfileItem { name: string, summary: string, active: bool, modified: bool, hotkey: string }
 export struct FanItem { name: string, x: float, y: float, w: float, h: float, arrow: int, wall: int, intake: bool, big: bool, source: int, note: string, linked: bool }
 export struct CoolItem { names: string, plug: string, speed: string, trim: float, driven: bool }
 export struct HeaderItem { name: string, speed: string, fans: string }
@@ -22,6 +23,10 @@ global Theme {
     out property <color> accent: Palette.accent-background;
     out property <color> on-accent: Palette.accent-foreground;
     out property <color> warn: #ff7a5c;
+    // courbes de l'historique, distinguables aussi par les daltoniens
+    out property <color> series1: #3987e5;
+    out property <color> series2: #d95926;
+    out property <color> series3: #199e70;
 }
 
 component Label inherits Text {
@@ -63,6 +68,28 @@ component Pill inherits Rectangle {
         vertical-alignment: center;
     }
     touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+component ChartTab inherits Rectangle {
+    in property <string> text;
+    in property <bool> active;
+    callback clicked;
+    height: 26px;
+    width: label.preferred-width;
+    accessible-role: tab;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    label := Text { text: root.text; color: root.active || touch.has-hover ? Theme.text : Theme.muted; font-size: 13px; font-weight: root.active ? 600 : 400; vertical-alignment: center; }
+    Rectangle { y: parent.height - 2px; height: 2px; background: root.active ? Theme.accent : transparent; }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+component Legend inherits HorizontalLayout {
+    in property <color> ink;
+    in property <string> text;
+    spacing: 6px;
+    VerticalLayout { alignment: center; Rectangle { width: 14px; height: 3px; border-radius: 1.5px; background: root.ink; } }
+    Label { text: root.text; font-size: 12px; }
 }
 
 component NavItem inherits Rectangle {
@@ -153,6 +180,23 @@ component Plan inherits Rectangle {
 }
 
 // Boîtier vu de côté, façade à droite.
+component KeyField inherits VerticalLayout {
+    in property <string> text;
+    in property <string> key;
+    in property <bool> capturing;
+    in property <string> message;
+    callback capture();
+    callback cleared();
+    spacing: 6px;
+    HorizontalLayout {
+        spacing: 8px;
+        Text { text: root.text; color: Theme.text; horizontal-stretch: 1; vertical-alignment: center; }
+        Pill { text: root.capturing ? "Appuie sur les touches…" : root.key == "" ? "Choisir" : root.key; active: root.capturing; clicked => { root.capture(); } }
+        if root.key != "" && !root.capturing: Pill { text: "Retirer"; clicked => { root.cleared(); } }
+    }
+    if root.capturing: Label { text: root.message == "" ? "Par exemple Ctrl + Alt + F1. Échap pour annuler." : root.message; color: root.message == "" ? Theme.muted : Theme.warn; wrap: word-wrap; font-size: 12px; }
+}
+
 component AirPlan inherits Rectangle {
     in property <image> picture;
     in property <[FanItem]> fans;
@@ -236,14 +280,98 @@ component AirPlan inherits Rectangle {
     }
 }
 
+component ChartLine inherits Path {
+    in property <int> kind;
+    in property <int> rev;
+    pure callback path(int, int, float) -> string;
+    // le tracé est réduit de l'épaisseur du trait
+    property <float> ratio: max(1px, self.width - self.stroke-width) / max(1px, self.height - self.stroke-width);
+    viewbox-width: 100 * self.ratio;
+    viewbox-height: 100;
+    stroke-width: 2px;
+    commands: root.path(root.kind, root.rev, self.ratio);
+}
+
+// Courbe à déplacer, ou historique des températures.
+component CoolingChart inherits Rectangle {
+    in property <int> tab;
+    in property <int> rev;
+    in property <[CurvePoint]> points;
+    in property <float> marker;
+    in property <bool> dimmed;
+    in-out property <float> hover: -1;
+    pure callback path(int, int, float) -> string;
+    callback moved(int, float);
+    property <bool> history: root.tab == 2;
+    height: 176px;
+    for p in 5: Rectangle { x: 44px; y: plot.y + p * plot.height / 4; width: plot.width; height: 1px; background: Theme.line; }
+    for p in 5: Label { x: 0; y: plot.y + p * plot.height / 4 - 9px; height: 18px; text: (100 - p * (root.history ? 20 : 25)) + (root.history ? " °C" : " %"); font-size: 12px; }
+    for t in 5: Label {
+        x: t == 4 ? parent.width - self.width : plot.x + t * plot.width / 4 - (t == 0 ? 0px : self.width / 2);
+        y: parent.height - 20px;
+        height: 18px;
+        font-size: 12px;
+        text: root.history ? (t == 4 ? "maintenant" : "-" + (60 - t * 15) + " min") : (root.tab == 0 ? 20 + t * 10 : 30 + t * 15) + " °C";
+    }
+    plot := Rectangle {
+        x: 44px;
+        y: 9px;
+        width: parent.width - 52px;
+        height: parent.height - 35px;
+        if root.marker >= 0: Rectangle { x: root.marker * parent.width; width: 2px; background: #ffffff60; }
+        if root.tab == 0: ChartLine { kind: 5; rev: root.rev; stroke: Theme.muted; path(k, r, q) => { root.path(k, r, q) } }
+        if !root.history: ChartLine { kind: root.tab; rev: root.rev; stroke-width: 2.5px; stroke: root.dimmed ? Theme.muted : Theme.accent; path(k, r, q) => { root.path(k, r, q) } }
+        if root.history: ChartLine { kind: 2; rev: root.rev; stroke: Theme.series1; path(k, r, q) => { root.path(k, r, q) } }
+        if root.history: ChartLine { kind: 3; rev: root.rev; stroke: Theme.series2; path(k, r, q) => { root.path(k, r, q) } }
+        if root.history: ChartLine { kind: 4; rev: root.rev; stroke: Theme.series3; path(k, r, q) => { root.path(k, r, q) } }
+        if root.history: Rectangle {
+            if over.has-hover: Rectangle { x: over.mouse-x; width: 1px; background: #ffffff70; }
+            over := TouchArea {
+                changed mouse-x => { root.hover = self.has-hover ? self.mouse-x / self.width : -1; }
+                changed has-hover => { root.hover = self.has-hover ? self.mouse-x / self.width : -1; }
+            }
+        }
+        for p[i] in root.points: Rectangle {
+            visible: !root.history;
+            x: p.x * parent.width - self.width / 2;
+            y: (100 - p.duty) / 100 * parent.height - self.height / 2;
+            width: 26px;
+            height: 26px;
+            Rectangle {
+                width: grab.has-hover || grab.pressed ? 14px : 10px;
+                height: self.width;
+                border-radius: self.width / 2;
+                background: root.dimmed ? Theme.muted : Theme.accent;
+                border-width: 2px;
+                border-color: Theme.panel;
+            }
+            grab := TouchArea {
+                enabled: !root.history;
+                mouse-cursor: ns-resize;
+                moved => { if (self.pressed) { root.moved(i, p.duty - (self.mouse-y - self.pressed-y) / plot.height * 100); } }
+            }
+            if grab.has-hover || grab.pressed: Rectangle {
+                x: p.x > 0.8 ? parent.width - self.width : p.x < 0.1 ? 0px : (parent.width - self.width) / 2;
+                y: p.duty > 75 ? parent.height : -self.height;
+                width: tag.preferred-width + 12px;
+                height: 20px;
+                border-radius: 5px;
+                background: #000000d0;
+                tag := Text { text: p.temp + " °C : " + p.duty + " %"; color: Theme.text; font-size: 12px; }
+            }
+        }
+    }
+}
+
 component Gauge inherits Panel {
+    preferred-width: 0;
     in property <string> label;
     in property <string> value;
     in property <string> unit;
     in property <string> note;
     VerticalLayout {
-        padding: 16px;
-        spacing: 4px;
+        padding: 14px;
+        spacing: 3px;
         Label { text: root.label; }
         HorizontalLayout {
             spacing: 6px;
@@ -375,8 +503,36 @@ export component App inherits Window {
     in-out property <bool> cooling-enabled;
     in property <int> curve;
     in property <int> pump-mode;
-    pure callback curve-path(int, float, float) -> string;
-    in property <float> liquid-x;
+    in property <string> cpu;
+    in property <string> battery;
+    property <[string]> curve-names: ["Silencieux", "Équilibré", "Performance", "Perso"];
+    in-out property <int> chart-tab;
+    in-out property <int> chart-rev;
+    in property <[CurvePoint]> chart-points;
+    in property <float> chart-marker: -1;
+    pure callback chart-path(int, int, float) -> string;
+    pure callback history-at(float, int) -> string;
+    callback chart-tab-changed();
+    callback chart-moved(int, float);
+
+    in-out property <bool> auto-game;
+    in-out property <string> auto-profile;
+    in-out property <string> auto-extra;
+    in-out property <string> auto-ignored;
+    in-out property <bool> auto-lock;
+    in-out property <int> auto-idle;
+    in property <string> game;
+    callback auto-changed();
+    callback game-refused();
+    // -2 : aucune saisie, -1 : lumières, sinon rang du profil
+    in-out property <int> capturing: -2;
+    in property <string> capture-text;
+    in property <string> lights-key;
+    callback key-capture(int);
+    callback key-cleared(int);
+    callback export-clicked();
+    callback import-clicked();
+    callback imported(string);
 
     in property <image> air-picture;
     in property <[FanItem]> air-fans;
@@ -386,6 +542,7 @@ export component App inherits Window {
     in property <string> air-verdict;
     in property <string> air-message;
     in property <bool> air-missing;
+    in property <bool> air-outdated;
     callback air-install();
     in property <[CoolItem]> cool-fans;
     callback fan-trimmed(int, float);
@@ -601,6 +758,7 @@ export component App inherits Window {
                     Gauge { horizontal-stretch: 1; label: "Pompe"; value: root.pump-rpm; unit: "tr/min"; note: root.pump-duty; }
                     Gauge { horizontal-stretch: 1; label: "Radiateur"; value: root.fan-rpm; unit: "tr/min"; note: root.fan-duty; }
                     Gauge { horizontal-stretch: 1; label: "Carte graphique"; value: root.gpu; unit: "°C"; note: "RTX 3080"; }
+                    Gauge { horizontal-stretch: 1; label: "Processeur"; value: root.cpu; unit: "°C"; note: root.air-outdated ? "à autoriser" : "Ryzen 9"; }
                 }
                 HorizontalLayout {
                     spacing: 14px;
@@ -608,62 +766,63 @@ export component App inherits Window {
                         width: 440px;
                         VerticalLayout {
                             padding: 18px;
-                            spacing: 14px;
+                            padding-bottom: 12px;
+                            spacing: 11px;
+                            alignment: start;
                             HorizontalLayout {
                                 spacing: 12px;
                                 Text { text: "Lueur pilote le H115i"; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; }
                                 Switch { checked <=> root.cooling-enabled; accessible-label: "Piloter le refroidissement"; toggled => { root.cooling-toggled(self.checked); } }
                             }
                             HorizontalLayout {
-                                spacing: 8px;
-                                alignment: start;
-                                Label { text: "Ventilateurs"; width: 92px; }
-                                for name[i] in ["Silencieux", "Équilibré", "Performance"]: Pill { text: name; active: root.curve == i && root.cooling-enabled; clicked => { root.curve-picked(i); } }
+                                spacing: 6px;
+                                for name[i] in root.curve-names: Pill { horizontal-stretch: 1; min-width: 60px; text: name; active: root.curve == i && root.cooling-enabled; clicked => { root.curve-picked(i); } }
                             }
                             HorizontalLayout {
-                                spacing: 8px;
+                                spacing: 6px;
+                                Label { text: "Pompe"; width: 60px; }
+                                for name[i] in ["Silencieuse", "Équilibrée", "Maximale"]: Pill { horizontal-stretch: 1; text: name; active: root.pump-mode == i && root.cooling-enabled; clicked => { root.pump-picked(i); } }
+                            }
+                            HorizontalLayout {
+                                spacing: 18px;
                                 alignment: start;
-                                Label { text: "Pompe"; width: 92px; }
-                                for name[i] in ["Silencieuse", "Équilibrée", "Maximale"]: Pill { text: name; active: root.pump-mode == i && root.cooling-enabled; clicked => { root.pump-picked(i); } }
+                                for name[i] in ["Radiateur", "Boîtier", "Historique"]: ChartTab { text: name; active: root.chart-tab == i; clicked => { root.chart-tab = i; root.chart-tab-changed(); } }
                             }
-                            chart := Rectangle {
-                                height: 190px;
-                                for p in 5: Rectangle {
-                                    y: 8px + p * (chart.height - 34px) / 4;
-                                    height: 1px;
-                                    background: Theme.line;
-                                    x: 44px;
-                                    width: chart.width - 44px;
-                                }
-                                for p in 5: Label { x: 0; y: 8px + p * (chart.height - 34px) / 4 - 9px; height: 18px; text: (100 - p * 25) + " %"; font-size: 12px; }
-                                for t in 5: Label { x: 44px + t * (chart.width - 74px) / 4; y: chart.height - 20px; height: 18px; text: (20 + t * 10) + " °C"; font-size: 12px; }
-                                Path {
-                                    x: 44px;
-                                    y: 8px;
-                                    width: chart.width - 44px;
-                                    height: chart.height - 34px;
-                                    // le tracé est réduit de l'épaisseur du trait
-                                    viewbox-width: 100 * (self.width - 2.5px) / (self.height - 2.5px);
-                                    viewbox-height: 100;
-                                    stroke: root.cooling-enabled ? Theme.accent : Theme.muted;
-                                    stroke-width: 2.5px;
-                                    commands: root.curve-path(root.curve, root.cool-fans.length > 0 ? root.cool-fans[0].trim : 0, (self.width - 2.5px) / (self.height - 2.5px));
-                                }
-                                if root.cooling-online: Rectangle {
-                                    x: 44px + root.liquid-x * (chart.width - 44px);
-                                    y: 8px;
-                                    width: 2px;
-                                    height: chart.height - 34px;
-                                    background: #ffffff70;
-                                }
+                            CoolingChart {
+                                tab: root.chart-tab;
+                                rev: root.chart-rev;
+                                points: root.chart-points;
+                                marker: root.chart-marker;
+                                dimmed: root.chart-tab == 0 ? !root.cooling-enabled : !root.air-control;
+                                path(kind, rev, ratio) => { root.chart-path(kind, rev, ratio) }
+                                moved(i, duty) => { root.chart-moved(i, duty); }
+                                hover <=> chart-hover.x-ratio;
                             }
-                            Label { wrap: word-wrap; text: "Courbe du radiateur, écart compris, enregistrée dans le H115i : il continue même si Lueur est fermé. Au-dessus de 55 °C, tout passe au maximum."; }
+                            chart-hover := Rectangle { property <float> x-ratio: -1; height: 0; }
+                            if root.chart-tab == 2: HorizontalLayout {
+                                spacing: 16px;
+                                alignment: start;
+                                Legend { ink: Theme.series1; text: "Liquide"; }
+                                Legend { ink: Theme.series2; text: "Carte graphique"; }
+                                Legend { ink: Theme.series3; text: "Processeur"; }
+                            }
+                            Label {
+                                wrap: word-wrap;
+                                font-size: 12px;
+                                height: 34px;
+                                vertical-alignment: top;
+                                text: root.chart-tab == 2 ? (chart-hover.x-ratio >= 0 ? root.history-at(chart-hover.x-ratio, root.chart-rev) : "La dernière heure. Passe la souris sur le graphique pour lire une valeur.")
+                                    : root.chart-tab == 1 ? "Prises SYS_FAN, selon la carte graphique. Le processeur compte aussi : le plus chaud décide. Glisse un point pour créer ta courbe Perso."
+                                    : "Selon la température du liquide. Glisse un point pour créer ta courbe Perso. Au-dessus de 55 °C, tout passe au maximum.";
+                            }
                         }
                     }
                     Panel {
                         VerticalLayout {
                             padding: 18px;
-                            spacing: 14px;
+                            padding-top: 14px;
+                            padding-bottom: 12px;
+                            spacing: 10px;
                             alignment: start;
                             HorizontalLayout {
                                 spacing: 12px;
@@ -687,12 +846,17 @@ export component App inherits Window {
                             }
                             if root.air-missing: Label { text: "Accès aux prises de la carte mère à autoriser dans Flux d'air."; color: Theme.warn; wrap: word-wrap; }
                             if !root.air-missing && root.air-message != "": Label { text: root.air-message; color: Theme.warn; wrap: word-wrap; }
+                            if root.air-outdated: HorizontalLayout {
+                                spacing: 10px;
+                                Label { text: "Pour suivre aussi le processeur, l'accès doit être mis à jour (une autorisation)."; wrap: word-wrap; font-size: 12px; horizontal-stretch: 1; }
+                                VerticalLayout { alignment: center; Pill { text: "Mettre à jour"; active: true; clicked => { root.air-install(); } } }
+                            }
                             HorizontalLayout {
                                 spacing: 10px;
                                 Text { text: "Lueur pilote les prises SYS_FAN"; color: Theme.text; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; }
                                 Switch { checked <=> root.air-control; accessible-label: "Piloter les prises de la carte mère"; toggled => { root.air-control-toggled(self.checked); } }
                             }
-                            Label { text: "Écart ajouté à la vitesse du profil, jamais sous 30 % (20 % pour le H115i). Les baisses s'effacent quand ça chauffe."; font-size: 12px; wrap: word-wrap; }
+                            Label { text: "Écart ajouté à la courbe, jamais sous 30 % (20 % pour le H115i). Les baisses s'effacent quand ça chauffe."; font-size: 12px; wrap: word-wrap; }
                         }
                     }
                 }
@@ -847,7 +1011,7 @@ export component App inherits Window {
                     }
                     Panel {
                         width: 370px;
-                        VerticalLayout {
+                        ScrollView { VerticalLayout {
                             padding: 18px;
                             spacing: 12px;
                             alignment: start;
@@ -858,17 +1022,27 @@ export component App inherits Window {
                             Label { text: "Ventilateurs"; }
                             HorizontalLayout {
                                 spacing: 6px;
-                                for name[i] in ["Silencieux", "Équilibré", "Performance"]: Pill { horizontal-stretch: 1; text: name; active: root.draft.curve == i; clicked => { root.draft.curve = i; root.draft-changed(); } }
+                                for name[i] in root.curve-names: Pill { horizontal-stretch: 1; min-width: 60px; text: name; active: root.draft.curve == i; clicked => { root.draft.curve = i; root.draft-changed(); } }
                             }
+                            if root.draft.curve == 3: Label { text: "La courbe Perso se dessine dans Refroidissement, quand ce profil est actif."; wrap: word-wrap; font-size: 12px; }
                             Label { text: "Pompe"; }
                             HorizontalLayout {
                                 spacing: 6px;
                                 for name[i] in ["Silencieuse", "Équilibrée", "Maximale"]: Pill { horizontal-stretch: 1; text: name; active: root.draft.pump == i; clicked => { root.draft.pump = i; root.draft-changed(); } }
                             }
-                            Label { text: "Les prises SYS_FAN suivent aussi ce choix. Les écarts par prise se règlent dans Refroidissement et valent pour tous les profils."; wrap: word-wrap; font-size: 12px; }
+                            Label { text: "Écarts propres à ce profil"; }
+                            VerticalLayout {
+                                Setting { text: "Radiateur"; unit: " %"; minimum: -30; maximum: 30; value <=> root.draft.trim0; changed => { root.draft-changed(); } }
+                                Setting { text: "SYS_FAN1"; unit: " %"; minimum: -30; maximum: 30; value <=> root.draft.trim1; changed => { root.draft-changed(); } }
+                                Setting { text: "SYS_FAN2"; unit: " %"; minimum: -30; maximum: 30; value <=> root.draft.trim2; changed => { root.draft-changed(); } }
+                                Setting { text: "SYS_FAN3"; unit: " %"; minimum: -30; maximum: 30; value <=> root.draft.trim3; changed => { root.draft-changed(); } }
+                                Setting { text: "SYS_FAN4"; unit: " %"; minimum: -30; maximum: 30; value <=> root.draft.trim4; changed => { root.draft-changed(); } }
+                            }
+                            Rectangle { height: 1px; background: Theme.line; }
+                            KeyField { text: "Raccourci"; key: profile.hotkey; capturing: root.capturing == root.editing; message: root.capture-text; capture => { root.key-capture(root.editing); } cleared => { root.key-cleared(root.editing); } }
                             Rectangle { height: 1px; background: Theme.line; }
                             Pill { text: "Reprendre les réglages en cours"; clicked => { root.draft-from-current(); } }
-                        }
+                        } }
                     }
                 }
             }
@@ -897,8 +1071,9 @@ export component App inherits Window {
                                         alignment: start;
                                         LineEdit { width: 240px; text: p.name; accessible-label: "Nom du profil"; edited(t) => { root.profile-renamed(i, t); } }
                                     }
-                                    Label { text: p.summary; overflow: elide; }
+                                    Label { text: p.summary + (p.hotkey != "" ? " · " + p.hotkey : ""); overflow: elide; }
                                 }
+                                if p.modified && !p.active: VerticalLayout { alignment: center; Pill { text: "Garder mes changements"; clicked => { confirm = false; root.profile-saved(p.name); } } }
                                 VerticalLayout { alignment: center; Pill { text: p.active ? "Actif" : "Activer"; active: p.active; clicked => { confirm = false; root.profile-applied(i); } } }
                                 VerticalLayout { alignment: center; Pill { text: "Modifier"; clicked => { confirm = false; root.profile-edited(i); } } }
                                 VerticalLayout { alignment: center; Pill { text: confirm ? "Confirmer ?" : "Supprimer"; clicked => { if (confirm) { root.profile-removed(i); } else { confirm = true; } } } }
@@ -985,35 +1160,96 @@ export component App inherits Window {
             if root.page == 4: VerticalLayout {
                 spacing: 14px;
                 Title { text: "Réglages"; }
-                Panel {
+                ScrollView {
+                    vertical-stretch: 1;
                     VerticalLayout {
-                        padding: 18px;
-                        spacing: 16px;
-                        HorizontalLayout {
-                            Text { text: "Démarrer avec Windows, dans la zone de notification"; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; }
-                            Switch { checked <=> root.autostart; accessible-label: "Démarrer avec Windows"; toggled => { root.autostart-toggled(self.checked); } }
-                        }
-                        if root.dynamic-lighting: HorizontalLayout {
-                            spacing: 16px;
+                        alignment: start;
+                        spacing: 14px;
+                        if root.notice != "": Label { text: root.notice; color: Theme.text; wrap: word-wrap; }
+                        Panel {
                             VerticalLayout {
-                                alignment: center;
-                                spacing: 3px;
-                                horizontal-stretch: 1;
-                                Text { text: "L'éclairage dynamique de Windows est actif"; color: Theme.text; }
-                                Label { text: "Il peut reprendre la main sur la souris."; }
+                                padding: 18px;
+                                spacing: 12px;
+                                HorizontalLayout {
+                                    Text { text: "Changer de profil pendant un jeu"; color: Theme.text; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
+                                    Switch { checked <=> root.auto-game; accessible-label: "Profil automatique pendant un jeu"; toggled => { root.auto-changed(); } }
+                                }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    alignment: start;
+                                    Label { text: "Profil à activer"; width: 130px; }
+                                    for p in root.profiles: Pill { text: p.name; active: root.auto-profile == p.name; clicked => { root.auto-profile = p.name; root.auto-changed(); } }
+                                }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Label { text: "Aussi des jeux"; width: 130px; }
+                                    LineEdit { horizontal-stretch: 1; text <=> root.auto-extra; placeholder-text: "monjeu.exe, autre.exe"; accessible-label: "Programmes à traiter comme des jeux"; edited => { root.auto-changed(); } }
+                                }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Label { text: "Pas des jeux"; width: 130px; }
+                                    LineEdit { horizontal-stretch: 1; text <=> root.auto-ignored; placeholder-text: "programme.exe"; accessible-label: "Programmes à ignorer"; edited => { root.auto-changed(); } }
+                                }
+                                if root.game == "": Label { text: "Les jeux Steam, Epic, EA, Xbox, Riot et ceux connus de Windows sont reconnus. Tes réglages reviennent quand le jeu se ferme."; wrap: word-wrap; font-size: 12px; }
+                                if root.game != "": HorizontalLayout {
+                                    spacing: 8px;
+                                    Label { text: "Jeu en cours : " + root.game; color: Theme.text; horizontal-stretch: 1; }
+                                    Pill { text: "Ce n'est pas un jeu"; clicked => { root.game-refused(); } }
+                                }
                             }
-                            Pill { text: "Le désactiver"; clicked => { root.dynamic-lighting-off(); } }
                         }
-                        if root.conflicts != "": VerticalLayout {
-                            spacing: 3px;
-                            Text { text: "Logiciels qui peuvent entrer en conflit : " + root.conflicts; color: Theme.warn; wrap: word-wrap; }
-                            Label { text: "Ferme-les si des couleurs clignotent ou reviennent toutes seules."; }
+                        Panel {
+                            VerticalLayout {
+                                padding: 18px;
+                                spacing: 12px;
+                                HorizontalLayout {
+                                    Text { text: "Éteindre les lumières quand le PC est verrouillé"; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; }
+                                    Switch { checked <=> root.auto-lock; accessible-label: "Éteindre quand le PC est verrouillé"; toggled => { root.auto-changed(); } }
+                                }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Text { text: "Les éteindre sans activité"; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; }
+                                    for m in [0, 5, 15, 30]: Pill { text: m == 0 ? "Jamais" : m + " min"; active: root.auto-idle == m; clicked => { root.auto-idle = m; root.auto-changed(); } }
+                                }
+                                Label { text: "Jamais pendant un jeu ni en plein écran. Le refroidissement continue."; font-size: 12px; }
+                                KeyField { text: "Raccourci pour allumer ou éteindre"; key: root.lights-key; capturing: root.capturing == -1; message: root.capture-text; capture => { root.key-capture(-1); } cleared => { root.key-cleared(-1); } }
+                            }
                         }
-                        if root.conflicts == "": Label { text: "Aucun autre logiciel RGB en cours d'exécution."; }
+                        Panel {
+                            VerticalLayout {
+                                padding: 18px;
+                                spacing: 12px;
+                                HorizontalLayout {
+                                    Text { text: "Démarrer avec Windows, dans la zone de notification"; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; }
+                                    Switch { checked <=> root.autostart; accessible-label: "Démarrer avec Windows"; toggled => { root.autostart-toggled(self.checked); } }
+                                }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Text { text: "Sauvegarde de tous les réglages"; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; }
+                                    Pill { text: "Enregistrer…"; clicked => { root.export-clicked(); } }
+                                    Pill { text: "Importer…"; clicked => { root.import-clicked(); } }
+                                }
+                                if root.dynamic-lighting: HorizontalLayout {
+                                    spacing: 16px;
+                                    VerticalLayout {
+                                        alignment: center;
+                                        spacing: 3px;
+                                        horizontal-stretch: 1;
+                                        Text { text: "L'éclairage dynamique de Windows est actif"; color: Theme.text; }
+                                        Label { text: "Il peut reprendre la main sur la souris."; }
+                                    }
+                                    Pill { text: "Le désactiver"; clicked => { root.dynamic-lighting-off(); } }
+                                }
+                                if root.conflicts != "": VerticalLayout {
+                                    spacing: 3px;
+                                    Text { text: "Logiciels qui peuvent entrer en conflit : " + root.conflicts; color: Theme.warn; wrap: word-wrap; }
+                                    Label { text: "Ferme-les si des couleurs clignotent ou reviennent toutes seules."; }
+                                }
+                                if root.conflicts == "": Label { text: "Aucun autre logiciel RGB en cours d'exécution."; }
+                            }
+                        }
                     }
                 }
-                Label { text: root.notice; color: Theme.warn; wrap: word-wrap; }
-                Rectangle { vertical-stretch: 1; }
             }
         }
     }
@@ -1029,6 +1265,8 @@ export component Flyout inherits Window {
     in property <int> curve;
     in property <string> liquid;
     in property <string> gpu;
+    in property <string> cpu;
+    in property <string> battery;
     callback profile-applied(int);
     callback curve-picked(int);
     callback lights-toggled();
@@ -1050,8 +1288,9 @@ export component Flyout inherits Window {
             spacing: 10px;
             Image { source: root.app-icon; width: 20px; height: 20px; }
             Text { text: "Lueur"; color: Theme.text; font-size: 16px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
-            Label { text: "Liquide " + root.liquid + " °C · GPU " + root.gpu + " °C"; }
+            if root.battery != "": Label { text: "Souris " + root.battery; }
         }
+        Label { text: "Liquide " + root.liquid + " °C · GPU " + root.gpu + " °C · CPU " + root.cpu + " °C"; }
         for p[i] in root.profiles: Rectangle {
             height: 40px;
             border-radius: 9px;
@@ -1069,9 +1308,10 @@ export component Flyout inherits Window {
         }
         Setting { text: "Luminosité"; unit: " %"; value <=> root.brightness; changed(v) => { root.brightness-changed(v); } }
         Label { text: "Ventilation"; }
-        HorizontalLayout {
+        for row in [["Silencieux", "Équilibré"], ["Performance", "Perso"]]: HorizontalLayout {
+            property <int> first: row[0] == "Silencieux" ? 0 : 2;
             spacing: 6px;
-            for name[i] in ["Silencieux", "Équilibré", "Performance"]: Pill { horizontal-stretch: 1; min-width: 60px; text: name; active: root.curve == i; clicked => { root.curve-picked(i); } }
+            for name[i] in row: Pill { width: 151px; text: name; active: root.curve == first + i; clicked => { root.curve-picked(first + i); } }
         }
         Rectangle { height: 1px; background: Theme.line; }
         HorizontalLayout {

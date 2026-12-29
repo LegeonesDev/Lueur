@@ -1,9 +1,9 @@
 //! Dialogue entre Lueur et son assistant pour les ventilateurs de la carte mère
 //! (`lueur-ram.exe --ventilateurs`, administrateur).
 //!
-//! L'assistant annonce `OK` ou `ERR;<message>`. Lueur envoie ensuite un ordre par
+//! L'assistant annonce `OK;2` (`OK` : version 1, sans processeur) ou `ERR;<message>`. Lueur envoie ensuite un ordre par
 //! prise, au moins une fois toutes les `SILENCE` ; l'assistant répond `.` et les
-//! mesures, ou `ERR;<message>`. Sans ordre, ou canal fermé : le BIOS reprend la main.
+//! mesures (version 2 : puis la température du processeur en °C, 0 = inconnue), ou `ERR;<message>`. Sans ordre, ou canal fermé : le BIOS reprend la main.
 
 use std::time::Duration;
 
@@ -11,6 +11,9 @@ pub const PIPE: &str = r"\\.\pipe\Lueur.Ventilateurs";
 pub const TASK: &str = "Lueur ventilateurs";
 pub const ARG: &str = "--ventilateurs";
 pub const HEADERS: [&str; 4] = ["SYS_FAN1", "SYS_FAN2", "SYS_FAN3", "SYS_FAN4"];
+
+pub const HELLO: &str = "OK;2";
+pub const HELLO_V1: &str = "OK";
 
 /// Ordre « laisse faire le BIOS ». Les autres ordres sont des puissances en %.
 pub const BIOS: u8 = 0xFF;

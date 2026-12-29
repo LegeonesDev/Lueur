@@ -1,6 +1,7 @@
 //! Icône de la zone de notification : un clic ouvre le panneau rapide, un double
 //! clic ouvre l'app, un clic droit ouvre le menu.
 
+use crate::auto_ui::PROFILE_KEYS;
 use crate::engine::Engine;
 use crate::ui::{icon_pixels, push_status_text, App, Flyout};
 use crate::{system, QUIT, SHOW};
@@ -51,6 +52,8 @@ enum Action {
     Panel([i32; 4]),
     Lights,
     Profile(i32),
+    /// Les réglages ont changé hors de la fenêtre.
+    Changed,
     Quit,
 }
 type Handler = Box<dyn Fn(Action)>;
@@ -58,6 +61,15 @@ thread_local!(static ACTIONS: RefCell<Option<Handler>> = const { RefCell::new(No
 
 fn send(action: Action) {
     let _ = slint::invoke_from_event_loop(move || ACTIONS.with_borrow(|f| f.iter().for_each(|f| f(action))));
+}
+
+/// Raccourci clavier ; appelé depuis un autre fil.
+pub fn hotkey(id: i32) {
+    send(if id >= PROFILE_KEYS { Action::Profile(id - PROFILE_KEYS) } else { Action::Lights });
+}
+
+pub fn changed() {
+    send(Action::Changed);
 }
 
 struct Panel {
@@ -118,6 +130,8 @@ impl Panel {
         w.set_curve(if a.get_cooling_enabled() { a.get_curve() } else { -1 });
         w.set_liquid(a.get_liquid());
         w.set_gpu(a.get_gpu());
+        w.set_cpu(a.get_cpu());
+        w.set_battery(a.get_battery());
     }
 
     fn open(self: &Rc<Self>, icon: [i32; 4]) {
@@ -171,7 +185,7 @@ impl Panel {
     }
 }
 
-pub fn start(app: &App, engine: &Arc<Engine>, show: impl Fn() + 'static, lights: impl Fn() + 'static) -> Result<TrayIcon, Box<dyn std::error::Error>> {
+pub fn start(app: &App, engine: &Arc<Engine>, show: impl Fn() + 'static, lights: impl Fn() + 'static, changed: impl Fn() + 'static) -> Result<TrayIcon, Box<dyn std::error::Error>> {
     let (open, lights_item, quit) = (MenuItem::new("Ouvrir Lueur", true, None), CheckMenuItem::new("Lumières", true, engine.config().lights_on, None), MenuItem::new("Quitter", true, None));
     let profiles = Submenu::new("Profils", true);
     let menu = Menu::with_items(&[&open, &profiles, &lights_item, &PredefinedMenuItem::separator(), &quit])?;
@@ -194,6 +208,11 @@ pub fn start(app: &App, engine: &Arc<Engine>, show: impl Fn() + 'static, lights:
             // Windows a déjà basculé la coche cliquée : on redessine le menu
             MENU.with_borrow_mut(|t| t.iter_mut().for_each(|t| t.shown.clear()));
             weak.unwrap().invoke_profile_applied(i);
+            panel.push();
+        }
+        Action::Changed => {
+            changed();
+            panel.push();
         }
         Action::Quit => {
             panel.close();

@@ -43,6 +43,10 @@ pub trait RgbDevice: Send {
     fn refresh_interval(&self) -> Duration {
         Duration::from_secs(5)
     }
+    /// Charge en %, et si elle est en cours.
+    fn battery(&mut self) -> Option<(u8, bool)> {
+        None
+    }
     /// Rend la main au firmware.
     fn release(&mut self) {}
     fn cooling(&mut self, _cfg: &CoolingConfig, _apply: bool) -> Result<Option<CoolingStatus>> {

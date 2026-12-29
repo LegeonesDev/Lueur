@@ -7,6 +7,7 @@ use crate::cooling::CoolingStatus;
 use crate::devices::{msi_gpu::NvGpu, Driver, RgbDevice, Zone, DRIVERS};
 use crate::effects::{self, Clock, Kind, Point};
 use crate::types::Rgb;
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
@@ -16,6 +17,7 @@ pub const CANVAS: (f32, f32) = (290.0, 190.0);
 
 const FRAME: Duration = Duration::from_millis(33);
 const COOLING_PERIOD: Duration = Duration::from_secs(2);
+const BATTERY_PERIOD: Duration = Duration::from_secs(300);
 const COOLING_REAPPLY: Duration = Duration::from_secs(60);
 /// Un trou plus long que ça = le PC sort de veille.
 const SLEEP_GAP: Duration = Duration::from_secs(10);
@@ -29,6 +31,8 @@ pub struct SlotState {
     rev: u64,
     /// Images réellement envoyées depuis le démarrage.
     pub sent: u64,
+    /// Charge en %, et si elle est en cours.
+    pub battery: Option<(u8, bool)>,
 }
 
 pub struct Slot {
@@ -47,7 +51,14 @@ impl Slot {
 pub struct Sensors {
     pub cooling: Option<CoolingStatus>,
     pub gpu: Option<f32>,
+    pub cpu: Option<f32>,
 }
+
+/// Liquide, carte graphique, processeur ; NaN = inconnu.
+pub type Sample = [f32; 3];
+pub const HISTORY_STEP: Duration = Duration::from_secs(5);
+/// Une heure.
+pub const HISTORY: usize = 720;
 
 /// Affichage provisoire demandé par la fenêtre, jamais enregistré.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -67,6 +78,11 @@ pub struct Engine {
     sensors: Mutex<Sensors>,
     /// Ventilateurs branchés sur la carte mère.
     pub case: CaseFans,
+    history: Mutex<VecDeque<Sample>>,
+    /// PC verrouillé ou inactif : lumières éteintes, sans toucher aux réglages.
+    pub away: AtomicBool,
+    /// Jeu en cours, s'il y en a un.
+    pub game: Mutex<Option<String>>,
     cooling_rev: AtomicU64,
     /// Vrai quand la fenêtre est visible.
     pub watched: AtomicBool,
@@ -86,6 +102,9 @@ impl Engine {
                 .collect(),
             sensors: Mutex::default(),
             case: CaseFans::default(),
+            history: Mutex::default(),
+            away: AtomicBool::new(false),
+            game: Mutex::default(),
             cooling_rev: AtomicU64::new(1),
             watched: AtomicBool::new(false),
             quit: AtomicBool::new(false),
@@ -118,7 +137,10 @@ impl Engine {
     fn scene(&self) -> (Config, Option<String>) {
         let mut cfg = self.config();
         match self.focus.lock().unwrap_or_else(|e| e.into_inner()).clone() {
-            Focus::None => (cfg, None),
+            Focus::None => {
+                cfg.lights_on &= !self.away.load(Relaxed);
+                (cfg, None)
+            }
             Focus::Zone(key) => (cfg, Some(key)),
             Focus::Color(c) => {
                 (cfg.lights_on, cfg.brightness) = (true, 1.0);
@@ -130,9 +152,9 @@ impl Engine {
 
     pub fn update(&self, change: impl FnOnce(&mut Config)) {
         let mut c = self.config.lock().unwrap_or_else(|e| e.into_inner());
-        let cooling = c.radiator();
+        let cooling = c.cooling.clone();
         change(&mut c);
-        let cooling_changed = c.radiator() != cooling;
+        let cooling_changed = c.cooling != cooling;
         drop(c);
         if cooling_changed {
             self.cooling_rev.fetch_add(1, Relaxed);
@@ -142,6 +164,27 @@ impl Engine {
 
     pub fn sensors(&self) -> Sensors {
         *self.sensors.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn set_cpu(&self, t: Option<f32>) {
+        self.sensors.lock().unwrap_or_else(|e| e.into_inner()).cpu = t;
+    }
+
+    pub fn game(&self) -> Option<String> {
+        self.game.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    pub fn history(&self) -> Vec<Sample> {
+        self.history.lock().unwrap_or_else(|e| e.into_inner()).iter().copied().collect()
+    }
+
+    fn record(&self) {
+        let s = self.sensors();
+        let mut h = self.history.lock().unwrap_or_else(|e| e.into_inner());
+        if h.len() >= HISTORY {
+            h.pop_front();
+        }
+        h.push_back([s.cooling.map(|c| c.liquid), s.gpu, s.cpu].map(|v| v.unwrap_or(f32::NAN)));
     }
 
     pub fn refresh(&self) {
@@ -171,7 +214,7 @@ impl Engine {
     fn render_loop(&self) {
         let nv = NvGpu::first().ok();
         let (mut phase, mut last) = (0.0f64, Instant::now());
-        let mut gpu_read: Option<Instant> = None;
+        let (mut gpu_read, mut recorded) = (None::<Instant>, None::<Instant>);
         while !self.quit.load(Relaxed) {
             let started = Instant::now();
             let (cfg, only) = self.scene();
@@ -179,10 +222,15 @@ impl Engine {
             last = started;
 
             let uses_heat = cfg.effect.kind == Kind::Temperature || self.case.needed(cfg.airflow.control);
-            if (uses_heat || self.watched.load(Relaxed)) && gpu_read.is_none_or(|t| t.elapsed() > Duration::from_secs(1)) {
+            let every = if uses_heat || self.watched.load(Relaxed) { Duration::from_secs(1) } else { HISTORY_STEP };
+            if gpu_read.is_none_or(|t| t.elapsed() >= every) {
                 let t = nv.as_ref().and_then(NvGpu::temperature);
                 self.sensors.lock().unwrap_or_else(|e| e.into_inner()).gpu = t;
                 gpu_read = Some(started);
+            }
+            if recorded.is_none_or(|t| t.elapsed() >= HISTORY_STEP) {
+                recorded = Some(started);
+                self.record();
             }
             let clock = Clock { phase, heat: heat(self.sensors()) };
             let mut any = false;
@@ -300,6 +348,7 @@ impl Engine {
         let (mut cooled_at, mut applied_at, mut applied_rev) = (None::<Instant>, Instant::now(), 0);
         let mut last_loop = Instant::now();
         let mut was_enabled = true;
+        let mut battery_at = None::<Instant>;
         while !self.quit.load(Relaxed) {
             if last_loop.elapsed() > SLEEP_GAP {
                 return Ok(());
@@ -309,12 +358,20 @@ impl Engine {
             if is_hydro && cooled_at.is_none_or(|t| t.elapsed() >= COOLING_PERIOD) {
                 let rev = self.cooling_rev.load(Relaxed);
                 let apply = rev != applied_rev || applied_at.elapsed() > COOLING_REAPPLY;
-                let status = dev.cooling(&self.config().radiator(), apply)?;
+                let status = dev.cooling(&self.config().cooling, apply)?;
                 if apply {
                     (applied_rev, applied_at) = (rev, Instant::now());
                 }
                 self.sensors.lock().unwrap_or_else(|e| e.into_inner()).cooling = status;
                 cooled_at = Some(Instant::now());
+            }
+
+            let away = self.away.load(Relaxed);
+            if !away && battery_at.is_none_or(|t| t.elapsed() > BATTERY_PERIOD) {
+                battery_at = Some(Instant::now());
+                if let Some(b) = dev.battery() {
+                    slot.state().battery = Some(b);
+                }
             }
 
             let enabled = self.config().device(slot.driver.id).enabled;
@@ -324,8 +381,10 @@ impl Engine {
             }
             was_enabled = enabled;
 
+            // en veille, on ne réveille pas la souris pour lui redire de rester éteinte
+            let every = if away && slot.driver.id == "mouse" { BATTERY_PERIOD } else { dev.refresh_interval() };
             let s = slot.state();
-            let due = !s.frame.is_empty() && (s.rev != sent_rev || sent_at.is_none_or(|t| t.elapsed() >= dev.refresh_interval()));
+            let due = !s.frame.is_empty() && (s.rev != sent_rev || sent_at.is_none_or(|t| t.elapsed() >= every));
             if due {
                 let (frame, rev) = (s.frame.clone(), s.rev);
                 drop(s);
@@ -355,7 +414,7 @@ impl Engine {
             if slot.driver.id == "hydro" {
                 let rev = self.cooling_rev.load(Relaxed);
                 let apply = rev != rev_done || at.elapsed() > COOLING_REAPPLY;
-                let status = dev.cooling(&self.config().radiator(), apply)?;
+                let status = dev.cooling(&self.config().cooling, apply)?;
                 if apply {
                     (rev_done, at) = (rev, Instant::now());
                 }
@@ -379,9 +438,10 @@ pub fn zone_rect(cfg: &Config, device: &str, zone: &Zone) -> [f32; 4] {
     cfg.layout.get(&format!("{device}/{}", zone.id)).copied().unwrap_or(zone.default_rect)
 }
 
-/// Le plus chaud des deux : liquide (25-45 °C) ou GPU (35-80 °C).
+/// Le plus chaud : liquide (25-45 °C), GPU (35-80 °C) ou processeur (45-85 °C).
 fn heat(s: Sensors) -> f32 {
     let liquid = s.cooling.map_or(0.0, |c| (c.liquid - 25.0) / 20.0);
     let gpu = s.gpu.map_or(0.0, |t| (t - 35.0) / 45.0);
-    liquid.max(gpu).clamp(0.0, 1.0)
+    let cpu = s.cpu.map_or(0.0, |t| (t - 45.0) / 40.0);
+    liquid.max(gpu).max(cpu).clamp(0.0, 1.0)
 }

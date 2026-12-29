@@ -1,7 +1,7 @@
 //! Côté Lueur du pilotage des ventilateurs de la carte mère. L'assistant ne
 //! tourne que si on pilote, si on teste une prise ou si la page est affichée.
 
-use crate::cooling;
+use crate::cooling::trimmed;
 use crate::devices::sys::{self, Pipe};
 use crate::engine::Engine;
 use crate::fan_link::*;
@@ -20,6 +20,8 @@ const TEST_MAX: (f32, f32) = (70.0, 42.0);
 pub struct State {
     pub online: bool,
     pub message: String,
+    /// L'assistant installé ne sait pas lire le processeur.
+    pub outdated: bool,
     pub headers: Readings,
     /// Prise à l'arrêt, et jusqu'à quand.
     pub test: Option<(usize, Instant)>,
@@ -63,9 +65,10 @@ impl CaseFans {
     }
 
     pub fn run(&self, engine: &Engine) {
-        let mut link: Option<Pipe> = None;
+        let mut link: Option<(Pipe, bool)> = None;
         let (mut used, mut retry) = (Instant::now(), Instant::now());
         let mut duty = [None; HEADERS.len()];
+        let mut cpu: Option<f32> = None;
         while !engine.quitting() {
             let cfg = engine.config();
             let s = engine.sensors();
@@ -82,6 +85,8 @@ impl CaseFans {
                 used = Instant::now();
             } else if used.elapsed() > Duration::from_secs(20) && link.take().is_some() {
                 *self.lock() = State::default();
+                cpu = None;
+                engine.set_cpu(None);
             }
             if link.is_none() && used.elapsed() < PERIOD && Instant::now() >= retry {
                 match open() {
@@ -89,25 +94,30 @@ impl CaseFans {
                     Err(e) => self.failed(&e, &mut retry),
                 }
             }
-            if let Some(l) = &link {
+            if let Some((l, with_cpu)) = &link {
                 let target = match (s.gpu, s.cooling) {
-                    (Some(gpu), Some(c)) if cfg.airflow.control => Some(cooling::case_duty(cfg.cooling.preset, gpu, c.liquid)),
+                    (Some(gpu), Some(c)) if cfg.airflow.control => Some(cfg.cooling.case_duty(gpu, c.liquid, cpu)),
                     _ => None, // sans capteur, le BIOS décide
                 };
                 let mut st = self.lock();
-                let mut order: Order = std::array::from_fn(|i| ramp(&mut duty[i], target.map(|t| cooling::trimmed(t, cfg.airflow.trims[i + 1])), st.headers[i].1));
+                let mut order: Order = std::array::from_fn(|i| ramp(&mut duty[i], target.map(|t| trimmed(t, cfg.cooling.trims[i + 1])), st.headers[i].1));
                 if let Some((h, _)) = st.test.filter(|_| !hot) {
                     order[h] = STOP;
                 }
                 drop(st);
-                match exchange(l, order) {
-                    Ok(headers) => {
+                match exchange(l, order, *with_cpu) {
+                    Ok((headers, heat)) => {
+                        // lissé sur quelques secondes : un processeur fait des pics très brefs
+                        cpu = heat.map(|t| cpu.map_or(t, |old| old + (t - old) * 0.2));
+                        engine.set_cpu(cpu);
                         st = self.lock();
-                        (st.online, st.headers) = (true, headers);
+                        (st.online, st.headers, st.outdated) = (true, headers, !with_cpu);
                         st.message.clear();
                     }
                     Err(e) => {
                         link = None;
+                        cpu = None;
+                        engine.set_cpu(None);
                         self.failed(&e, &mut retry);
                     }
                 }
@@ -134,16 +144,18 @@ fn ramp(duty: &mut Option<f32>, target: Option<u8>, measured: u8) -> u8 {
     duty.map_or(BIOS, |d| (d.round() as u8).clamp(MIN_DUTY, 100))
 }
 
-fn open() -> Result<Pipe> {
+/// Canal ouvert, et si l'assistant donne la température du processeur.
+fn open() -> Result<(Pipe, bool)> {
     let link = sys::start_helper(PIPE, TASK)?;
     let line = link.read_line(Duration::from_secs(10))?;
-    if line != "OK" {
-        bail!("{}", line.split_once(';').map_or("l'assistant ne répond pas", |p| p.1));
+    match line.as_str() {
+        HELLO => Ok((link, true)),
+        HELLO_V1 => Ok((link, false)),
+        _ => bail!("{}", line.split_once(';').map_or("l'assistant ne répond pas", |p| p.1)),
     }
-    Ok(link)
 }
 
-fn exchange(link: &Pipe, order: Order) -> Result<Readings> {
+fn exchange(link: &Pipe, order: Order, with_cpu: bool) -> Result<(Readings, Option<f32>)> {
     let t = Duration::from_secs(4);
     link.write(&order)?;
     if link.read_byte(t)? != b'.' {
@@ -154,7 +166,8 @@ fn exchange(link: &Pipe, order: Order) -> Result<Readings> {
     for v in &mut b {
         *v = link.read_byte(t)?;
     }
-    Ok(decode(&b))
+    let heat = if with_cpu { link.read_byte(t)? } else { 0 };
+    Ok((decode(&b), (heat > 0).then_some(heat as f32)))
 }
 
 #[cfg(test)]

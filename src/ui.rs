@@ -1,11 +1,11 @@
 //! Fenêtre Slint et icône de la zone de notification.
 
 use crate::config::Profile;
-use crate::cooling::{CoolingConfig, PumpMode, PRESETS};
-use crate::effects::{self, EffectConfig, Kind};
+use crate::cooling::{self, PumpMode};
+use crate::effects::{self, Kind};
 use crate::engine::{zone_hidden, zone_name, zone_rect, Engine, Focus, CANVAS};
 use crate::types::Rgb;
-use crate::{airflow::Sim, airflow_ui, system, tray};
+use crate::{airflow::Sim, airflow_ui, auto, auto_ui, chart_ui, hotkeys, system, tray};
 use slint::{Color, ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, Timer, TimerMode, VecModel};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -19,6 +19,7 @@ const FRAME: Duration = Duration::from_millis(66);
 /// Numéro de la page « Flux d'air » dans app.slint.
 const AIR_PAGE: i32 = 6;
 const COOLING_PAGE: i32 = 2;
+const SETTINGS_PAGE: i32 = 4;
 const PREVIEW_SCALE: f32 = 2.0;
 const SWATCHES: [u32; 9] = [0xFF0000, 0xFF6A00, 0xFFC800, 0x00E650, 0x00D2E6, 0x1446FF, 0x8C28FF, 0xFF28A0, 0xFFFFFF];
 
@@ -79,6 +80,16 @@ pub fn run(engine: Arc<Engine>, visible: bool) -> Result<(), Box<dyn std::error:
     wire_profiles(&app, &engine, save.clone());
     wire_settings(&app);
     airflow_ui::wire(&app, &engine, save.clone());
+    // réglages changés ailleurs : jeu, raccourci, import
+    let changed = {
+        let (weak, engine, save) = (app.as_weak(), engine.clone(), save.clone());
+        move || {
+            push_config(&weak.unwrap(), &engine);
+            save();
+        }
+    };
+    chart_ui::wire(&app, &engine, changed.clone());
+    auto_ui::wire(&app, &engine, changed.clone());
 
     // rafraîchissement, actif seulement quand la fenêtre est visible
     let refresh = Rc::new(Timer::default());
@@ -91,6 +102,9 @@ pub fn run(engine: Arc<Engine>, visible: bool) -> Result<(), Box<dyn std::error:
             let n = count.get();
             count.set(n.wrapping_add(1));
             if n % 15 == 0 {
+                if app.get_page() == COOLING_PAGE {
+                    chart_ui::push(&app, &engine, false);
+                }
                 push_status(&app, &engine, &zones, &devices);
             }
             let air = app.get_page() == AIR_PAGE;
@@ -141,8 +155,13 @@ pub fn run(engine: Arc<Engine>, visible: bool) -> Result<(), Box<dyn std::error:
             save();
         }
     };
-    let _tray = tray::start(&app, &engine, show.clone(), lights)?;
+    let _tray = tray::start(&app, &engine, show.clone(), lights, changed)?;
     push_profiles(&app, &engine);
+    hotkeys::start(tray::hotkey);
+    {
+        let engine = engine.clone();
+        std::thread::spawn(move || auto::run(&engine, tray::changed));
+    }
     if visible {
         show();
     }
@@ -188,17 +207,11 @@ fn push_config(app: &App, engine: &Engine) {
     app.set_curve(c.cooling.preset as i32);
     app.set_pump_mode(c.cooling.pump as i32);
     app.set_autostart(system::autostart());
-    push_profiles(app, engine);
-}
-
-/// Courbe tracée de 20 à 60 °C, dans une boîte de 100 de haut.
-fn curve_path(preset: usize, trim: i8, ratio: f32) -> String {
-    let mut s = String::new();
-    for (i, (t, d)) in (CoolingConfig { preset, trim, ..Default::default() }).curve().iter().enumerate() {
-        let x = (*t as f32 - 20.0) * 2.5 * ratio;
-        s += &format!("{} {x} {} ", if i == 0 { "M" } else { "L" }, 100 - *d as i32);
+    if app.get_capturing() < -1 {
+        auto_ui::sync_keys(&c);
     }
-    s
+    chart_ui::push(app, engine, true);
+    push_profiles(app, engine);
 }
 
 /// Températures et vitesses, déjà mises en forme.
@@ -207,10 +220,12 @@ pub fn push_status_text(app: &App, engine: &Engine) {
     app.set_cooling_online(s.cooling.is_some());
     let dash = || slint::SharedString::from("–");
     app.set_gpu(s.gpu.map_or_else(dash, |t| format!("{t:.0}").into()));
+    app.set_cpu(s.cpu.map_or_else(dash, |t| format!("{t:.0}").into()));
+    let battery = engine.slots.iter().find_map(|s| s.state().battery);
+    app.set_battery(battery.map_or(String::new(), |(b, charging)| format!("{b} %{}", if charging { ", en charge" } else { "" })).into());
     if let Some(c) = s.cooling {
         app.set_emergency(c.emergency);
         app.set_liquid(format!("{:.1}", c.liquid).replace('.', ",").into());
-        app.set_liquid_x(((c.liquid - 20.0) / 40.0).clamp(0.0, 1.0));
         app.set_pump_rpm(c.pump.0.to_string().into());
         app.set_pump_duty(format!("{} %", c.pump.1).into());
         app.set_fan_rpm(((c.fans[0].0 as u32 + c.fans[1].0 as u32) / 2).to_string().into());
@@ -233,7 +248,11 @@ fn push_status(app: &App, engine: &Engine, zones: &VecModel<ZoneItem>, devices: 
         let item = DeviceItem {
             id: slot.driver.id.into(),
             name: slot.driver.name.into(),
-            message: st.message.as_str().into(),
+            message: match st.battery.filter(|_| st.online) {
+                Some((b, charging)) => format!("{} · batterie {b} %{}", st.message, if charging { ", en charge" } else { "" }),
+                None => st.message.clone(),
+            }
+            .into(),
             online: st.online,
             enabled: dc.enabled,
             brightness: dc.brightness * 100.0,
@@ -264,7 +283,9 @@ fn push_status(app: &App, engine: &Engine, zones: &VecModel<ZoneItem>, devices: 
         app.set_hidden_zones(ModelRc::new(VecModel::from(hidden)));
     }
     push_profiles(app, engine);
-    if app.get_page() == 4 {
+    if app.get_page() == SETTINGS_PAGE {
+        app.set_lights_key(auto_ui::key_label(cfg.lights_hotkey).into());
+        app.set_game(engine.game().unwrap_or_default().into());
         app.set_conflicts(system::conflicts().into());
         app.set_dynamic_lighting(system::dynamic_lighting());
     }
@@ -392,6 +413,10 @@ fn wire_layout(app: &App, engine: &Arc<Engine>, zones: &Rc<VecModel<ZoneItem>>, 
         let a = weak.unwrap();
         a.set_selected_zone("".into());
         a.set_calibrating("".into());
+        a.set_capturing(-2);
+        a.set_capture_text("".into());
+        a.set_notice("".into());
+        auto_ui::push(&a, &e);
         a.set_editing(-1);
         a.set_air_selected(-1);
         a.set_air_test(-1);
@@ -424,28 +449,27 @@ fn to_draft(p: &Profile) -> Draft {
         cooling: p.cooling.enabled,
         curve: p.cooling.preset as i32,
         pump: p.cooling.pump as i32,
+        trim0: p.cooling.trims[0] as f32,
+        trim1: p.cooling.trims[1] as f32,
+        trim2: p.cooling.trims[2] as f32,
+        trim3: p.cooling.trims[3] as f32,
+        trim4: p.cooling.trims[4] as f32,
     }
 }
 
-fn from_draft(name: &str, d: &Draft) -> Profile {
-    Profile {
-        name: name.into(),
-        lights_on: d.lights,
-        brightness: d.brightness / 100.0,
-        effect: EffectConfig {
-            kind: effects::ALL.get(d.effect as usize).unwrap_or(&effects::ALL[0]).kind,
-            speed: d.speed / 100.0,
-            scale: d.scale / 100.0,
-            angle: d.angle,
-            color1: rgb(d.color1),
-            color2: rgb(d.color2),
-        },
-        cooling: CoolingConfig { enabled: d.cooling, pump: pump_mode(d.pump), preset: (d.curve.max(0) as usize).min(PRESETS.len() - 1), trim: 0 },
-    }
+/// Nom, raccourci et courbes « Perso » ne passent pas par le brouillon : ils restent.
+fn apply_draft(p: &mut Profile, d: &Draft) {
+    (p.lights_on, p.brightness) = (d.lights, d.brightness / 100.0);
+    let e = &mut p.effect;
+    e.kind = effects::ALL.get(d.effect as usize).unwrap_or(&effects::ALL[0]).kind;
+    (e.speed, e.scale, e.angle) = (d.speed / 100.0, d.scale / 100.0, d.angle);
+    (e.color1, e.color2) = (rgb(d.color1), rgb(d.color2));
+    let c = &mut p.cooling;
+    (c.enabled, c.pump, c.preset) = (d.cooling, pump_mode(d.pump), (d.curve.max(0) as usize).min(cooling::CUSTOM));
+    c.trims = [d.trim0, d.trim1, d.trim2, d.trim3, d.trim4].map(|t| (t.round() as i8).clamp(-cooling::TRIM_MAX, cooling::TRIM_MAX));
 }
 
 fn wire_cooling(app: &App, engine: &Arc<Engine>, save: impl Fn() + Clone + 'static) {
-    app.on_curve_path(|preset, trim, ratio| curve_path(preset as usize, trim.round() as i8, ratio).into());
     let apply = {
         let (weak, engine) = (app.as_weak(), engine.clone());
         move |change: &dyn Fn(&mut crate::cooling::CoolingConfig)| {
@@ -531,8 +555,8 @@ fn wire_profiles(app: &App, engine: &Arc<Engine>, save: impl Fn() + Clone + 'sta
     let e = edit.clone();
     app.on_profile_renamed(move |i, name| {
         e(&|c| {
-            if let (Some(p), false) = (c.profiles.get_mut(i as usize), name.trim().is_empty()) {
-                p.name = name.trim().into();
+            if !name.trim().is_empty() {
+                c.rename_profile(i as usize, name.trim());
             }
         })
     });
@@ -556,13 +580,16 @@ fn wire_profiles(app: &App, engine: &Arc<Engine>, save: impl Fn() + Clone + 'sta
     app.on_draft_changed(move || {
         let a = weak.unwrap();
         let (i, d) = (a.get_editing() as usize, a.get_draft());
-        e(&|c| c.edit_profile(i, |p| *p = from_draft(&p.name, &d)))
+        e(&|c| c.edit_profile(i, |p| apply_draft(p, &d)))
     });
-    let (weak, en) = (app.as_weak(), engine.clone());
+    let (weak, e) = (app.as_weak(), edit.clone());
     app.on_draft_from_current(move || {
-        let (a, c) = (weak.unwrap(), en.config());
-        a.set_draft(to_draft(&c.current("")));
-        a.invoke_draft_changed();
+        let i = weak.unwrap().get_editing();
+        e(&|c| {
+            let now = c.current("");
+            c.edit_profile(i as usize, |p| *p = Profile { name: p.name.clone(), hotkey: p.hotkey, ..now });
+        });
+        weak.unwrap().invoke_profile_edited(i);
     });
     app.on_profile_saved(move |name| {
         if !name.trim().is_empty() {
@@ -575,7 +602,17 @@ fn wire_profiles(app: &App, engine: &Arc<Engine>, save: impl Fn() + Clone + 'sta
 fn push_profiles(app: &App, engine: &Engine) {
     let cfg = engine.config();
     let items: Vec<ProfileItem> =
-        cfg.profiles.iter().map(|p| ProfileItem { name: p.name.as_str().into(), summary: p.summary().into(), active: cfg.matches(p) }).collect();
+        cfg
+            .profiles
+            .iter()
+            .map(|p| ProfileItem {
+                name: p.name.as_str().into(),
+                summary: p.summary().into(),
+                active: cfg.matches(p),
+                modified: cfg.modified() == Some(p.name.as_str()),
+                hotkey: auto_ui::key_label(p.hotkey).into(),
+            })
+            .collect();
     tray::sync_menu(cfg.lights_on, items.iter().map(|p| (p.name.to_string(), p.active)).collect());
     let shown = app.get_profiles();
     let Some(list) = shown.as_any().downcast_ref::<VecModel<ProfileItem>>() else { return };

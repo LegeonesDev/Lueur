@@ -58,8 +58,9 @@ pub struct CaseFan {
 pub struct Airflow {
     /// Lueur pilote les prises SYS_FAN à la place du BIOS.
     pub control: bool,
-    /// Écart en points de % : radiateur, puis SYS_FAN1 à 4. Commun à tous les profils.
-    pub trims: [i8; 5],
+    /// Ancien emplacement des écarts, déplacés dans chaque profil (`CoolingConfig::trims`).
+    #[serde(skip_serializing)]
+    pub trims: Option<[i8; 5]>,
     pub fans: Vec<CaseFan>,
 }
 
@@ -69,7 +70,7 @@ impl Default for Airflow {
         let q = Source::Unknown;
         Self {
             control: false,
-            trims: [0; 5],
+            trims: None,
             fans: vec![
                 fan("QL 1", 1.0, 0.17, true, q),
                 fan("QL 3", 1.0, 0.48, true, q),

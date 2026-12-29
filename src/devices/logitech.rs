@@ -17,6 +17,7 @@ pub struct Mouse {
     rgb: u8,
     leds: u8,
     wireless_status: u8,
+    battery: u8,
     zone_ids: Vec<u8>,
     effects: u8,
     ready: bool,
@@ -61,12 +62,13 @@ fn zone_ids(page: u8, bitmap: &[u8]) -> Vec<u8> {
 
 impl Mouse {
     fn init(dev: HidDevice, index: u8, link: &'static str) -> Result<Self> {
-        let mut m = Mouse { dev, index, rgb: 0, leds: 0, wireless_status: 0, zone_ids: vec![], effects: 0, ready: false, painted: false, link };
+        let mut m = Mouse { dev, index, rgb: 0, leds: 0, wireless_status: 0, battery: 0, zone_ids: vec![], effects: 0, ready: false, painted: false, link };
         let name = m.name()?;
         ensure!(name.contains("G502"), "autre appareil sur ce récepteur ({name})");
         m.rgb = m.feature(0x8071)?.context("souris sans fonction RGB")?;
         m.leds = m.feature(0x8081)?.context("souris sans contrôle par LED")?;
         m.wireless_status = m.feature(0x1D4B)?.unwrap_or(0);
+        m.battery = m.feature(0x1004)?.unwrap_or(0);
         for page in 0..3 {
             let r = m.call(m.leds, 0x00, &[0, page, 0])?;
             m.zone_ids.extend(zone_ids(page, &r[2..16]));
@@ -163,6 +165,15 @@ impl RgbDevice for Mouse {
             self.painted = true;
         }
         Ok(())
+    }
+
+    fn battery(&mut self) -> Option<(u8, bool)> {
+        if self.battery == 0 {
+            return None;
+        }
+        let r = self.call(self.battery, 0x10, &[]).ok()?;
+        // charge, niveau, état (1 à 3 = en charge ou pleine)
+        (1..=100).contains(&r[0]).then_some((r[0], (1..=3).contains(&r[2])))
     }
 
     fn frame_interval(&self) -> Duration {

@@ -4,7 +4,7 @@ use crate::airflow::{self, balance, verdict, CaseFan, Sim, Source, CASE, IMAGE};
 use crate::cooling::TRIM_MAX;
 use crate::engine::Engine;
 use crate::fan_link::{HEADERS, TASK};
-use crate::system;
+use crate::{chart_ui, system};
 use crate::ui::{App, CoolItem, FanItem, HeaderItem, ZoneItem};
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedPixelBuffer, VecModel};
 use std::sync::Arc;
@@ -26,7 +26,7 @@ fn speeds(engine: &Engine) -> Vec<(CaseFan, Option<f32>)> {
 }
 
 /// Remplace seulement les lignes changées : un glissement en cours n'est pas coupé.
-fn sync<T: Clone + PartialEq + 'static>(model: ModelRc<T>, items: Vec<T>, set: impl FnOnce(ModelRc<T>)) {
+pub fn sync<T: Clone + PartialEq + 'static>(model: ModelRc<T>, items: Vec<T>, set: impl FnOnce(ModelRc<T>)) {
     match model.as_any().downcast_ref::<VecModel<T>>() {
         Some(list) if list.row_count() == items.len() => {
             for (i, item) in items.into_iter().enumerate() {
@@ -98,11 +98,17 @@ pub fn push(app: &App, engine: &Engine) {
             names: if names.is_empty() { "Ventilateurs à repérer".into() } else { names.join(", ") }.into(),
             plug: label(source).into(),
             speed: speed.map_or("–".into(), |(rpm, duty)| format!("{rpm} tr/min · {duty} %")).into(),
-            trim: cfg.trims[i] as f32,
+            trim: cooling.trims[i] as f32,
             driven: if i == 0 { cooling.enabled } else { cfg.control },
         }
     });
-    sync(app.get_cool_fans(), rows.collect(), |m| app.set_cool_fans(m));
+    let rows: Vec<CoolItem> = rows.collect();
+    // écarts changés ailleurs (profil) : lignes recréées, car un curseur déjà touché ne suit plus le modèle
+    if app.get_cool_fans().iter().zip(&rows).any(|(a, b)| a.trim != b.trim) {
+        app.set_cool_fans(ModelRc::default());
+    }
+    sync(app.get_cool_fans(), rows, |m| app.set_cool_fans(m));
+    app.set_air_outdated(case.outdated);
     app.set_air_control(cfg.control);
     app.set_air_verdict(verdict(balance(&fans)).into());
     app.set_air_message(if case.message.is_empty() { String::new() } else { format!("Prises de la carte mère : {}", case.message) }.into());
@@ -188,20 +194,26 @@ pub fn wire(app: &App, engine: &Arc<Engine>, save: impl Fn() + Clone + 'static) 
             }
         })
     });
-    let (e, s) = (engine.clone(), save.clone());
+    let (weak, e, s) = (app.as_weak(), engine.clone(), save.clone());
     app.on_fan_trimmed(move |i, v| {
-        e.update(|c| c.airflow.trims.get_mut(i as usize).into_iter().for_each(|t| *t = (v.round() as i8).clamp(-TRIM_MAX, TRIM_MAX)));
+        let (i, trim) = (i as usize, (v.round() as i8).clamp(-TRIM_MAX, TRIM_MAX));
+        e.update(|c| c.cooling.trims.get_mut(i).into_iter().for_each(|t| *t = trim));
         e.case.wake();
+        let (a, trim) = (weak.unwrap(), trim as f32);
+        let rows = a.get_cool_fans();
+        if let Some(row) = rows.row_data(i) {
+            rows.set_row_data(i, CoolItem { trim, ..row });
+        }
+        chart_ui::push(&a, &e, true);
         s();
     });
     let (weak, e, s) = (app.as_weak(), engine.clone(), save.clone());
     app.on_trims_reset(move || {
-        e.update(|c| c.airflow.trims = Default::default());
+        e.update(|c| c.cooling.trims = Default::default());
         e.case.wake();
-        // lignes recréées : un curseur déjà touché ne suit plus le modèle
         let a = weak.unwrap();
-        a.set_cool_fans(ModelRc::default());
         push(&a, &e);
+        chart_ui::push(&a, &e, true);
         s();
     });
     app.on_air_install(system::install_helper);

@@ -9,6 +9,8 @@
 //! Module SMBus : PawnIO.Modules 0.2.12 (LGPL-2.1), signé par son auteur.
 #![windows_subsystem = "windows"]
 
+#[path = "../cpu.rs"]
+mod cpu;
 #[allow(dead_code)]
 #[path = "../fan_link.rs"]
 mod fan_link;

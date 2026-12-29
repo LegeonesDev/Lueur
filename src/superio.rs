@@ -5,7 +5,7 @@
 //! Module LpcIO : PawnIO.Modules 0.2.12 (LGPL-2.1), signé par son auteur.
 
 use crate::fan_link::{self, Order, Readings, BIOS, HEADERS, MIN_DUTY, STOP, STOP_LIMIT};
-use crate::{pawn::Pawn, sys};
+use crate::{cpu::Cpu, pawn::Pawn, sys};
 use anyhow::{bail, ensure, Result};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -271,7 +271,8 @@ impl Drop for Fans {
 /// Obéit à Lueur jusqu'à la fermeture du canal, puis rend la main au BIOS.
 pub fn serve(link: &sys::Pipe) -> Result<()> {
     let mut fans = Fans::open()?;
-    link.write(b"OK\n")?;
+    let cpu = Cpu::open().ok();
+    link.write(format!("{}\n", fan_link::HELLO).as_bytes())?;
     loop {
         let mut order = Order::default();
         for b in &mut order {
@@ -281,7 +282,8 @@ pub fn serve(link: &sys::Pipe) -> Result<()> {
             }
         }
         let readings = fans.apply(order)?;
-        let reply: Vec<u8> = [b'.'].into_iter().chain(fan_link::encode(&readings)).collect();
+        let heat = cpu.as_ref().and_then(|c| c.temperature().ok()).map_or(0, |t| t.round() as u8);
+        let reply: Vec<u8> = [b'.'].into_iter().chain(fan_link::encode(&readings)).chain([heat]).collect();
         if link.write(&reply).is_err() {
             return Ok(());
         }
@@ -290,6 +292,10 @@ pub fn serve(link: &sys::Pipe) -> Result<()> {
 
 /// Relevé de toutes les prises, sans rien modifier.
 pub fn report(log: &mut Vec<String>) -> Result<()> {
+    log.push(match Cpu::open().and_then(|c| c.temperature()) {
+        Ok(t) => format!("processeur : {t:.1} °C"),
+        Err(e) => format!("processeur : {e:#}"),
+    });
     let chip = Chip::open(log)?;
     for (i, name) in NAMES.iter().enumerate() {
         let ((speed, duty), mode) = chip.locked(|c| Ok((c.measure(i)?, c.read(MODE[i])?)))?;

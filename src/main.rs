@@ -2,7 +2,10 @@
 
 mod airflow;
 mod airflow_ui;
+mod auto;
+mod auto_ui;
 mod case_fans;
+mod chart_ui;
 mod config;
 mod cooling;
 mod devices;
@@ -10,6 +13,7 @@ mod effects;
 mod engine;
 #[allow(dead_code)] // partagé avec l'assistant
 mod fan_link;
+mod hotkeys;
 mod ram_link;
 mod system;
 mod tray;
