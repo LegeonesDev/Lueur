@@ -1,0 +1,664 @@
+//! Fenêtre Slint et icône de la zone de notification.
+
+use crate::config::Profile;
+use crate::cooling::{CoolingConfig, PumpMode, PRESETS};
+use crate::effects::{self, EffectConfig, Kind};
+use crate::engine::{zone_hidden, zone_name, zone_rect, Engine, Focus, CANVAS};
+use crate::types::Rgb;
+use crate::{airflow::Sim, airflow_ui, system, tray};
+use slint::{Color, ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, Timer, TimerMode, VecModel};
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use std::sync::atomic::Ordering::Relaxed;
+use std::sync::Arc;
+use std::time::Duration;
+
+slint::include_modules!();
+
+const FRAME: Duration = Duration::from_millis(66);
+/// Numéro de la page « Flux d'air » dans app.slint.
+const AIR_PAGE: i32 = 6;
+const COOLING_PAGE: i32 = 2;
+const PREVIEW_SCALE: f32 = 2.0;
+const SWATCHES: [u32; 9] = [0xFF0000, 0xFF6A00, 0xFFC800, 0x00E650, 0x00D2E6, 0x1446FF, 0x8C28FF, 0xFF28A0, 0xFFFFFF];
+
+fn color(c: Rgb) -> Color {
+    Color::from_rgb_u8(c.r, c.g, c.b)
+}
+
+fn rgb(c: Color) -> Rgb {
+    Rgb::new(c.red(), c.green(), c.blue())
+}
+
+/// Anneau multicolore : icône de l'app et de la zone de notification.
+pub fn icon_pixels(size: u32) -> Vec<u8> {
+    let c = (size as f32 - 1.0) / 2.0;
+    (0..size * size)
+        .flat_map(|i| {
+            let (x, y) = ((i % size) as f32 - c, (i / size) as f32 - c);
+            let r = (x * x + y * y).sqrt() / (size as f32 / 2.0);
+            let edge = size as f32 / 2.0;
+            let alpha = ((0.98 - r) * edge).clamp(0.0, 1.0) * ((r - 0.5) * edge).clamp(0.0, 1.0);
+            let p = Rgb::from_hsv(y.atan2(x) / std::f32::consts::TAU, 0.75, 1.0);
+            [p.r, p.g, p.b, (alpha * 255.0) as u8]
+        })
+        .collect()
+}
+
+pub fn run(engine: Arc<Engine>, visible: bool) -> Result<(), Box<dyn std::error::Error>> {
+    let app = App::new()?;
+    let icon = SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(&icon_pixels(64), 64, 64);
+    app.set_app_icon(Image::from_rgba8(icon));
+    app.set_swatches(model(SWATCHES.iter().map(|c| Swatch { value: Color::from_argb_encoded(0xFF00_0000 | c) }).collect()));
+    app.set_effects(model(effects::ALL.iter().map(effect_item).collect()));
+
+    let zones = Rc::new(VecModel::<ZoneItem>::default());
+    let devices = Rc::new(VecModel::<DeviceItem>::default());
+    app.set_zones(zones.clone().into());
+    app.set_devices(devices.clone().into());
+    app.set_profiles(model(vec![]));
+    push_config(&app, &engine);
+
+    // sauvegarde différée : une seule écriture après une série de réglages
+    let saver = Rc::new(Timer::default());
+    let save = {
+        let (saver, engine) = (saver.clone(), engine.clone());
+        move || {
+            let engine = engine.clone();
+            saver.start(TimerMode::SingleShot, Duration::from_millis(800), move || {
+                let _ = engine.config().save();
+            });
+        }
+    };
+
+    wire_effects(&app, &engine, save.clone());
+    wire_layout(&app, &engine, &zones, save.clone());
+    wire_cooling(&app, &engine, save.clone());
+    wire_devices(&app, &engine, save.clone());
+    wire_calibration(&app, &engine, save.clone());
+    wire_profiles(&app, &engine, save.clone());
+    wire_settings(&app);
+    airflow_ui::wire(&app, &engine, save.clone());
+
+    // rafraîchissement, actif seulement quand la fenêtre est visible
+    let refresh = Rc::new(Timer::default());
+    let tick = {
+        let (weak, engine) = (app.as_weak(), engine.clone());
+        let (count, buffer) = (Cell::new(0u32), RefCell::new(Vec::new()));
+        let sim = RefCell::new(Sim::default());
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            let n = count.get();
+            count.set(n.wrapping_add(1));
+            if n % 15 == 0 {
+                push_status(&app, &engine, &zones, &devices);
+            }
+            let air = app.get_page() == AIR_PAGE;
+            let fans = air || app.get_page() == COOLING_PAGE;
+            engine.case.watch(fans);
+            if fans && n % 5 == 0 {
+                airflow_ui::push(&app, &engine);
+            }
+            if air {
+                airflow_ui::animate(&app, &engine, &mut sim.borrow_mut(), FRAME.as_secs_f32());
+            }
+            if app.get_page() <= 1 {
+                app.set_picture(preview(&engine, &mut buffer.borrow_mut()));
+            }
+        }
+    };
+    let tick = Rc::new(tick);
+    let show = {
+        let (weak, engine, refresh) = (app.as_weak(), engine.clone(), refresh.clone());
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            push_config(&app, &engine);
+            engine.watched.store(true, Relaxed);
+            engine.refresh();
+            let tick = tick.clone();
+            tick();
+            refresh.start(TimerMode::Repeated, FRAME, move || tick());
+            let _ = app.show();
+            app.window().set_minimized(false);
+        }
+    };
+    {
+        let (weak, engine, refresh) = (app.as_weak(), engine.clone(), refresh.clone());
+        app.window().on_close_requested(move || {
+            weak.unwrap().invoke_page_left();
+            refresh.stop();
+            engine.watched.store(false, Relaxed);
+            engine.case.watch(false);
+            slint::CloseRequestResponse::HideWindow
+        });
+    }
+
+    let lights = {
+        let (weak, engine) = (app.as_weak(), engine.clone());
+        move || {
+            engine.update(|c| c.lights_on = !c.lights_on);
+            push_config(&weak.unwrap(), &engine);
+            save();
+        }
+    };
+    let _tray = tray::start(&app, &engine, show.clone(), lights)?;
+    push_profiles(&app, &engine);
+    if visible {
+        show();
+    }
+    slint::run_event_loop_until_quit()?;
+    Ok(())
+}
+
+fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
+    ModelRc::new(VecModel::from(v))
+}
+
+fn effect_item(m: &effects::Meta) -> EffectItem {
+    let (from, to) = match m.kind {
+        Kind::Solid => (0xFFFFB454, 0xFFFFB454),
+        Kind::Breathing => (0xFFFF6A6A, 0xFF3A1414),
+        Kind::Cycle => (0xFF28E65A, 0xFF8C32FF),
+        Kind::Rainbow => (0xFFFF3C3C, 0xFF2878FF),
+        Kind::Wave => (0xFFFF5AC8, 0xFF2850FF),
+        Kind::Comet => (0xFFFFFFFF, 0xFF1E2850),
+        Kind::Aurora => (0xFF28E6A0, 0xFF7832FF),
+        Kind::Fire => (0xFFFFC814, 0xFFE62800),
+        Kind::Sparkle => (0xFFFFF0B4, 0xFF283264),
+        Kind::Temperature => (0xFF2878FF, 0xFFFF2814),
+    };
+    EffectItem { name: m.name.into(), from: Color::from_argb_encoded(from), to: Color::from_argb_encoded(to), colors: m.colors as i32, speed: m.speed, shape: m.shape }
+}
+
+fn push_config(app: &App, engine: &Engine) {
+    let c = engine.config();
+    let m = effects::info(c.effect.kind);
+    app.set_effect(effects::ALL.iter().position(|x| x.kind == c.effect.kind).unwrap_or(0) as i32);
+    app.set_effect_colors(m.colors as i32);
+    app.set_effect_speed(m.speed);
+    app.set_effect_shape(m.shape);
+    app.set_speed(c.effect.speed * 100.0);
+    app.set_scale(c.effect.scale * 100.0);
+    app.set_angle(c.effect.angle);
+    app.set_brightness(c.brightness * 100.0);
+    app.set_lights_on(c.lights_on);
+    app.set_color1(color(c.effect.color1));
+    app.set_color2(color(c.effect.color2));
+    app.set_cooling_enabled(c.cooling.enabled);
+    app.set_curve(c.cooling.preset as i32);
+    app.set_pump_mode(c.cooling.pump as i32);
+    app.set_autostart(system::autostart());
+    push_profiles(app, engine);
+}
+
+/// Courbe tracée de 20 à 60 °C, dans une boîte de 100 de haut.
+fn curve_path(preset: usize, trim: i8, ratio: f32) -> String {
+    let mut s = String::new();
+    for (i, (t, d)) in (CoolingConfig { preset, trim, ..Default::default() }).curve().iter().enumerate() {
+        let x = (*t as f32 - 20.0) * 2.5 * ratio;
+        s += &format!("{} {x} {} ", if i == 0 { "M" } else { "L" }, 100 - *d as i32);
+    }
+    s
+}
+
+/// Températures et vitesses, déjà mises en forme.
+pub fn push_status_text(app: &App, engine: &Engine) {
+    let s = engine.sensors();
+    app.set_cooling_online(s.cooling.is_some());
+    let dash = || slint::SharedString::from("–");
+    app.set_gpu(s.gpu.map_or_else(dash, |t| format!("{t:.0}").into()));
+    if let Some(c) = s.cooling {
+        app.set_emergency(c.emergency);
+        app.set_liquid(format!("{:.1}", c.liquid).replace('.', ",").into());
+        app.set_liquid_x(((c.liquid - 20.0) / 40.0).clamp(0.0, 1.0));
+        app.set_pump_rpm(c.pump.0.to_string().into());
+        app.set_pump_duty(format!("{} %", c.pump.1).into());
+        app.set_fan_rpm(((c.fans[0].0 as u32 + c.fans[1].0 as u32) / 2).to_string().into());
+        app.set_fan_duty(format!("{} %", c.fans[0].1.max(c.fans[1].1)).into());
+    } else {
+        for set in [App::set_liquid, App::set_pump_rpm, App::set_fan_rpm] {
+            set(app, dash());
+        }
+    }
+}
+
+fn push_status(app: &App, engine: &Engine, zones: &VecModel<ZoneItem>, devices: &VecModel<DeviceItem>) {
+    let cfg = engine.config();
+    push_status_text(app, engine);
+
+    let (mut list, mut hidden) = (Vec::new(), Vec::new());
+    for (i, slot) in engine.slots.iter().enumerate() {
+        let st = slot.state();
+        let dc = cfg.device(slot.driver.id);
+        let item = DeviceItem {
+            id: slot.driver.id.into(),
+            name: slot.driver.name.into(),
+            message: st.message.as_str().into(),
+            online: st.online,
+            enabled: dc.enabled,
+            brightness: dc.brightness * 100.0,
+        };
+        if devices.row_count() <= i {
+            devices.push(item);
+        } else if devices.row_data(i).as_ref() != Some(&item) {
+            devices.set_row_data(i, item);
+        }
+        for z in st.zones.iter() {
+            let [x, y, w, h] = zone_rect(&cfg, slot.driver.id, z);
+            let item = ZoneItem { key: format!("{}/{}", slot.driver.id, z.id).into(), name: zone_name(&cfg, slot.driver.id, z).into(), x, y, w, h };
+            if zone_hidden(&cfg, slot.driver.id, z) {
+                hidden.push(item);
+            } else {
+                list.push((z.default_rect[2] * z.default_rect[3], item));
+            }
+        }
+    }
+    // les plus petits devant, pour rester attrapables
+    list.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let list: Vec<ZoneItem> = list.into_iter().map(|(_, z)| z).collect();
+    let same = zones.row_count() == list.len() && zones.iter().zip(&list).all(|(a, b)| a.key == b.key);
+    if !same {
+        zones.set_vec(list);
+    }
+    if !app.get_hidden_zones().iter().eq(hidden.iter().cloned()) {
+        app.set_hidden_zones(ModelRc::new(VecModel::from(hidden)));
+    }
+    push_profiles(app, engine);
+    if app.get_page() == 4 {
+        app.set_conflicts(system::conflicts().into());
+        app.set_dynamic_lighting(system::dynamic_lighting());
+    }
+}
+
+fn wire_effects(app: &App, engine: &Arc<Engine>, save: impl Fn() + Clone + 'static) {
+    let (weak, e, s) = (app.as_weak(), engine.clone(), save.clone());
+    app.on_effect_picked(move |i| {
+        if let Some(m) = effects::ALL.get(i as usize) {
+            e.update(|c| c.effect.kind = m.kind);
+            weak.unwrap().set_effect(i);
+            push_config(&weak.unwrap(), &e);
+            s();
+        }
+    });
+    let (weak, e, s) = (app.as_weak(), engine.clone(), save.clone());
+    app.on_params_changed(move || {
+        let a = weak.unwrap();
+        e.update(|c| {
+            c.brightness = a.get_brightness() / 100.0;
+            c.effect.speed = a.get_speed() / 100.0;
+            c.effect.scale = a.get_scale() / 100.0;
+            c.effect.angle = a.get_angle();
+        });
+        s();
+    });
+    let (weak, e, s) = (app.as_weak(), engine.clone(), save.clone());
+    app.on_color_picked(move |which, value| {
+        let a = weak.unwrap();
+        e.update(|c| if which == 1 { c.effect.color1 = rgb(value) } else { c.effect.color2 = rgb(value) });
+        if which == 1 { a.set_color1(value) } else { a.set_color2(value) }
+        s();
+    });
+    let e = engine.clone();
+    app.on_lights_toggled(move |on| {
+        e.update(|c| c.lights_on = on);
+        save();
+    });
+}
+
+fn find_zone(zones: &VecModel<ZoneItem>, key: &str) -> Option<(usize, ZoneItem)> {
+    zones.iter().enumerate().find(|(_, z)| z.key == key)
+}
+
+fn default_zone(engine: &Engine, key: &str) -> Option<(String, [f32; 4])> {
+    let (device, zone) = key.split_once('/')?;
+    let slot = engine.slots.iter().find(|s| s.driver.id == device)?;
+    let st = slot.state();
+    let found = st.zones.iter().find(|z| z.id == zone).map(|z| (z.name.clone(), z.default_rect));
+    found
+}
+
+fn wire_layout(app: &App, engine: &Arc<Engine>, zones: &Rc<VecModel<ZoneItem>>, save: impl Fn() + Clone + 'static) {
+    let place = {
+        let (engine, zones) = (engine.clone(), zones.clone());
+        move |i: usize, mut z: ZoneItem| {
+            z.x = z.x.clamp(0.0, (CANVAS.0 - z.w).max(0.0));
+            z.y = z.y.clamp(0.0, (CANVAS.1 - z.h).max(0.0));
+            engine.update(|c| {
+                c.layout.insert(z.key.to_string(), [z.x, z.y, z.w, z.h]);
+            });
+            zones.set_row_data(i, z);
+        }
+    };
+    let (z, p, s) = (zones.clone(), place.clone(), save.clone());
+    app.on_zone_moved(move |key, x, y| {
+        if let Some((i, item)) = find_zone(&z, &key) {
+            p(i, ZoneItem { x, y, ..item });
+            s();
+        }
+    });
+    let (weak, e, z) = (app.as_weak(), engine.clone(), zones.clone());
+    app.on_zone_selected(move |key| {
+        e.set_focus(if key.is_empty() { Focus::None } else { Focus::Zone(key.to_string()) });
+        if let (Some((_, item)), Some((name, d))) = (find_zone(&z, &key), default_zone(&e, &key)) {
+            let a = weak.unwrap();
+            a.set_selected_default(name.into());
+            a.set_selected_size(item.w / d[2] * 100.0);
+            a.set_selected_name(item.name);
+        }
+    });
+    let (weak, e, z, s) = (app.as_weak(), engine.clone(), zones.clone(), save.clone());
+    app.on_zone_resized(move |percent| {
+        let key = weak.unwrap().get_selected_zone();
+        if let (Some((i, item)), Some((_, d))) = (find_zone(&z, &key), default_zone(&e, &key)) {
+            // grandit autour de son centre
+            let k = (percent / 100.0).min(CANVAS.0 / d[2]).min(CANVAS.1 / d[3]);
+            let (w, h) = (d[2] * k, d[3] * k);
+            place(i, ZoneItem { x: item.x + (item.w - w) / 2.0, y: item.y + (item.h - h) / 2.0, w, h, ..item });
+            s();
+        }
+    });
+    let (weak, e, z, s) = (app.as_weak(), engine.clone(), zones.clone(), save.clone());
+    app.on_zone_renamed(move |name| {
+        let key = weak.unwrap().get_selected_zone();
+        if let (Some((i, item)), Some((default, _))) = (find_zone(&z, &key), default_zone(&e, &key)) {
+            let name = name.trim();
+            let custom = !name.is_empty() && name != default;
+            e.update(|c| {
+                if custom {
+                    c.names.insert(key.to_string(), name.into());
+                } else {
+                    c.names.remove(key.as_str());
+                }
+            });
+            z.set_row_data(i, ZoneItem { name: if custom { name.into() } else { default.into() }, ..item });
+            s();
+        }
+    });
+    let (weak, e, s) = (app.as_weak(), engine.clone(), save.clone());
+    app.on_zone_shown(move |key, shown| {
+        e.update(|c| {
+            if shown {
+                c.hidden.remove(key.as_str());
+            } else {
+                c.hidden.insert(key.to_string());
+            }
+        });
+        weak.unwrap().set_selected_zone("".into());
+        e.set_focus(Focus::None);
+        s();
+    });
+    let (weak, e) = (app.as_weak(), engine.clone());
+    app.on_page_left(move || {
+        let a = weak.unwrap();
+        a.set_selected_zone("".into());
+        a.set_calibrating("".into());
+        a.set_editing(-1);
+        a.set_air_selected(-1);
+        a.set_air_test(-1);
+        e.case.test(None);
+        e.set_focus(Focus::None);
+    });
+    let (weak, e, z) = (app.as_weak(), engine.clone(), zones.clone());
+    app.on_layout_reset(move || {
+        e.update(|c| c.layout.clear());
+        z.set_vec(vec![]);
+        weak.unwrap().set_selected_zone("".into());
+        save();
+    });
+}
+
+fn pump_mode(i: i32) -> PumpMode {
+    [PumpMode::Quiet, PumpMode::Balanced, PumpMode::Extreme][i.clamp(0, 2) as usize]
+}
+
+fn to_draft(p: &Profile) -> Draft {
+    Draft {
+        lights: p.lights_on,
+        brightness: p.brightness * 100.0,
+        effect: effects::ALL.iter().position(|m| m.kind == p.effect.kind).unwrap_or(0) as i32,
+        speed: p.effect.speed * 100.0,
+        scale: p.effect.scale * 100.0,
+        angle: p.effect.angle,
+        color1: color(p.effect.color1),
+        color2: color(p.effect.color2),
+        cooling: p.cooling.enabled,
+        curve: p.cooling.preset as i32,
+        pump: p.cooling.pump as i32,
+    }
+}
+
+fn from_draft(name: &str, d: &Draft) -> Profile {
+    Profile {
+        name: name.into(),
+        lights_on: d.lights,
+        brightness: d.brightness / 100.0,
+        effect: EffectConfig {
+            kind: effects::ALL.get(d.effect as usize).unwrap_or(&effects::ALL[0]).kind,
+            speed: d.speed / 100.0,
+            scale: d.scale / 100.0,
+            angle: d.angle,
+            color1: rgb(d.color1),
+            color2: rgb(d.color2),
+        },
+        cooling: CoolingConfig { enabled: d.cooling, pump: pump_mode(d.pump), preset: (d.curve.max(0) as usize).min(PRESETS.len() - 1), trim: 0 },
+    }
+}
+
+fn wire_cooling(app: &App, engine: &Arc<Engine>, save: impl Fn() + Clone + 'static) {
+    app.on_curve_path(|preset, trim, ratio| curve_path(preset as usize, trim.round() as i8, ratio).into());
+    let apply = {
+        let (weak, engine) = (app.as_weak(), engine.clone());
+        move |change: &dyn Fn(&mut crate::cooling::CoolingConfig)| {
+            engine.update(|c| change(&mut c.cooling));
+            push_config(&weak.unwrap(), &engine);
+            save();
+        }
+    };
+    let a = apply.clone();
+    app.on_cooling_toggled(move |on| a(&|c| c.enabled = on));
+    let a = apply.clone();
+    app.on_curve_picked(move |i| a(&|c| (c.preset, c.enabled) = (i as usize, true)));
+    app.on_pump_picked(move |i| {
+        apply(&|c| (c.pump, c.enabled) = (pump_mode(i), true))
+    });
+}
+
+fn wire_devices(app: &App, engine: &Arc<Engine>, save: impl Fn() + Clone + 'static) {
+    let (e, s) = (engine.clone(), save.clone());
+    app.on_device_toggled(move |id, on| {
+        e.update(|c| c.devices.entry(id.to_string()).or_default().enabled = on);
+        s();
+    });
+    let e = engine.clone();
+    app.on_device_dimmed(move |id, v| {
+        e.update(|c| c.devices.entry(id.to_string()).or_default().brightness = v / 100.0);
+        save();
+    });
+}
+
+fn wire_calibration(app: &App, engine: &Arc<Engine>, save: impl Fn() + Clone + 'static) {
+    fn show(a: &App, gain: [f32; 3]) {
+        a.set_gain_r(gain[0] * 100.0);
+        a.set_gain_g(gain[1] * 100.0);
+        a.set_gain_b(gain[2] * 100.0);
+    }
+    let (weak, e) = (app.as_weak(), engine.clone());
+    app.on_calibrate(move |id| {
+        let a = weak.unwrap();
+        a.set_calibrating(id.clone());
+        let Some(slot) = e.slots.iter().find(|s| id == s.driver.id) else { return e.set_focus(Focus::None) };
+        a.set_calibrating_name(slot.driver.name.into());
+        show(&a, e.config().gain(slot.driver));
+        a.invoke_test_picked(Color::from_rgb_u8(255, 255, 255));
+    });
+    let (weak, e) = (app.as_weak(), engine.clone());
+    app.on_test_picked(move |c| {
+        weak.unwrap().set_test_color(c);
+        e.set_focus(Focus::Color(rgb(c)));
+    });
+    let (weak, e, s) = (app.as_weak(), engine.clone(), save.clone());
+    app.on_gain_changed(move || {
+        let a = weak.unwrap();
+        let gain = [a.get_gain_r(), a.get_gain_g(), a.get_gain_b()].map(|v| (v / 100.0).clamp(0.05, 1.0));
+        e.update(|c| c.devices.entry(a.get_calibrating().to_string()).or_default().gain = Some(gain));
+        e.resend();
+        s();
+    });
+    let (weak, e) = (app.as_weak(), engine.clone());
+    app.on_gain_reset(move || {
+        let a = weak.unwrap();
+        let id = a.get_calibrating();
+        e.update(|c| c.devices.entry(id.to_string()).or_default().gain = None);
+        e.resend();
+        if let Some(slot) = e.slots.iter().find(|s| id == s.driver.id) {
+            show(&a, slot.driver.gain);
+        }
+        save();
+    });
+}
+
+fn wire_profiles(app: &App, engine: &Arc<Engine>, save: impl Fn() + Clone + 'static) {
+    let edit = {
+        let (weak, engine) = (app.as_weak(), engine.clone());
+        move |change: &dyn Fn(&mut crate::config::Config)| {
+            engine.update(|c| change(c));
+            push_config(&weak.unwrap(), &engine);
+            save();
+        }
+    };
+    let e = edit.clone();
+    app.on_profile_applied(move |i| e(&|c| c.apply(i as usize)));
+    let e = edit.clone();
+    app.on_profile_renamed(move |i, name| {
+        e(&|c| {
+            if let (Some(p), false) = (c.profiles.get_mut(i as usize), name.trim().is_empty()) {
+                p.name = name.trim().into();
+            }
+        })
+    });
+    let e = edit.clone();
+    app.on_profile_removed(move |i| {
+        e(&|c| {
+            if (i as usize) < c.profiles.len() {
+                c.profiles.remove(i as usize);
+            }
+        })
+    });
+    let (weak, en) = (app.as_weak(), engine.clone());
+    app.on_profile_edited(move |i| {
+        if let Some(p) = en.config().profiles.get(i as usize) {
+            let a = weak.unwrap();
+            a.set_draft(to_draft(p));
+            a.set_editing(i);
+        }
+    });
+    let (weak, e) = (app.as_weak(), edit.clone());
+    app.on_draft_changed(move || {
+        let a = weak.unwrap();
+        let (i, d) = (a.get_editing() as usize, a.get_draft());
+        e(&|c| c.edit_profile(i, |p| *p = from_draft(&p.name, &d)))
+    });
+    let (weak, en) = (app.as_weak(), engine.clone());
+    app.on_draft_from_current(move || {
+        let (a, c) = (weak.unwrap(), en.config());
+        a.set_draft(to_draft(&c.current("")));
+        a.invoke_draft_changed();
+    });
+    app.on_profile_saved(move |name| {
+        if !name.trim().is_empty() {
+            edit(&|c| c.save_profile(name.trim()))
+        }
+    });
+}
+
+/// Met à jour la page Profils et le menu de la zone de notification.
+fn push_profiles(app: &App, engine: &Engine) {
+    let cfg = engine.config();
+    let items: Vec<ProfileItem> =
+        cfg.profiles.iter().map(|p| ProfileItem { name: p.name.as_str().into(), summary: p.summary().into(), active: cfg.matches(p) }).collect();
+    tray::sync_menu(cfg.lights_on, items.iter().map(|p| (p.name.to_string(), p.active)).collect());
+    let shown = app.get_profiles();
+    let Some(list) = shown.as_any().downcast_ref::<VecModel<ProfileItem>>() else { return };
+    if list.row_count() != items.len() {
+        return list.set_vec(items);
+    }
+    for (i, item) in items.into_iter().enumerate() {
+        if list.row_data(i).as_ref() != Some(&item) {
+            list.set_row_data(i, item);
+        }
+    }
+}
+
+fn wire_settings(app: &App) {
+    let weak = app.as_weak();
+    app.on_autostart_toggled(move |on| {
+        let a = weak.unwrap();
+        a.set_notice(system::set_autostart(on).err().map_or(String::new(), |e| format!("Démarrage automatique : {e}")).into());
+        a.set_autostart(system::autostart());
+    });
+    let weak = app.as_weak();
+    app.on_dynamic_lighting_off(move || {
+        let a = weak.unwrap();
+        a.set_notice(system::disable_dynamic_lighting().err().map_or(String::new(), |e| format!("Éclairage dynamique : {e}")).into());
+        a.set_dynamic_lighting(system::dynamic_lighting());
+    });
+}
+
+/// Dessine le plan : chaque LED est un halo doux additionné sur fond sombre.
+fn preview(engine: &Engine, light: &mut Vec<[f32; 3]>) -> Image {
+    let (w, h) = ((CANVAS.0 * PREVIEW_SCALE) as usize, (CANVAS.1 * PREVIEW_SCALE) as usize);
+    light.clear();
+    light.resize(w * h, [0.0; 3]);
+    let cfg = engine.config();
+    for slot in &engine.slots {
+        let (zones, frame) = {
+            let s = slot.state();
+            (s.zones.clone(), s.frame.clone())
+        };
+        if !cfg.device(slot.driver.id).enabled {
+            continue;
+        }
+        let leds = zones.iter().flat_map(|z| z.leds.iter().map(move |l| (z, l)));
+        for ((zone, led), c) in leds.zip(frame.iter()) {
+            if zone_hidden(&cfg, slot.driver.id, zone) {
+                continue;
+            }
+            // chaque lueur reste dans son cadre, pour ne pas déborder sur les voisins
+            let [x, y, zw, zh] = zone_rect(&cfg, slot.driver.id, zone);
+            let single = zone.leds.len() == 1;
+            let r = if single { zh / 2.0 } else { 4.0 };
+            let inset = |size: f32| (r * 0.75).min(size / 2.0);
+            let (px, py) = (x + inset(zw) + led[0] * (zw - 2.0 * inset(zw)), y + inset(zh) + led[1] * (zh - 2.0 * inset(zh)));
+            let radius = r * PREVIEW_SCALE;
+            let stretch = if single { zw / zh } else { 1.0 };
+            glow(light, w, h, px * PREVIEW_SCALE, py * PREVIEW_SCALE, radius, stretch, *c);
+        }
+    }
+    let mut buf = SharedPixelBuffer::<slint::Rgb8Pixel>::new(w as u32, h as u32);
+    for (px, l) in buf.make_mut_slice().iter_mut().zip(light.iter()) {
+        let f = |v: f32, base: f32| (base + v).min(255.0) as u8;
+        *px = slint::Rgb8Pixel { r: f(l[0], 10.0), g: f(l[1], 11.0), b: f(l[2], 14.0) };
+    }
+    Image::from_rgb8(buf)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn glow(light: &mut [[f32; 3]], w: usize, h: usize, cx: f32, cy: f32, r: f32, stretch: f32, c: Rgb) {
+    if c == Rgb::BLACK {
+        return;
+    }
+    let range = |c: f32, r: f32, max: usize| ((c - r).max(0.0) as usize)..((c + r + 1.0).max(0.0) as usize).min(max);
+    for y in range(cy, r, h) {
+        for x in range(cx, r * stretch, w) {
+            let (dx, dy) = ((x as f32 - cx) / (r * stretch), (y as f32 - cy) / r);
+            let k = 1.0 - dx * dx - dy * dy;
+            if k > 0.0 {
+                let k = k * k;
+                let l = &mut light[y * w + x];
+                for (l, v) in l.iter_mut().zip([c.r, c.g, c.b]) {
+                    *l = l.max(v as f32 * k);
+                }
+            }
+        }
+    }
+}

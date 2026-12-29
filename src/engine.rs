@@ -1,0 +1,387 @@
+//! Un thread calcule les images, un thread par appareil les envoie.
+//! Un appareil lent ou débranché ne ralentit donc jamais les autres.
+
+use crate::case_fans::CaseFans;
+use crate::config::Config;
+use crate::cooling::CoolingStatus;
+use crate::devices::{msi_gpu::NvGpu, Driver, RgbDevice, Zone, DRIVERS};
+use crate::effects::{self, Clock, Kind, Point};
+use crate::types::Rgb;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+pub const CANVAS: (f32, f32) = (290.0, 190.0);
+
+const FRAME: Duration = Duration::from_millis(33);
+const COOLING_PERIOD: Duration = Duration::from_secs(2);
+const COOLING_REAPPLY: Duration = Duration::from_secs(60);
+/// Un trou plus long que ça = le PC sort de veille.
+const SLEEP_GAP: Duration = Duration::from_secs(10);
+
+#[derive(Default)]
+pub struct SlotState {
+    pub online: bool,
+    pub message: String,
+    pub zones: Arc<Vec<Zone>>,
+    pub frame: Arc<Vec<Rgb>>,
+    rev: u64,
+    /// Images réellement envoyées depuis le démarrage.
+    pub sent: u64,
+}
+
+pub struct Slot {
+    pub driver: &'static Driver,
+    state: Mutex<SlotState>,
+    wake: Condvar,
+}
+
+impl Slot {
+    pub fn state(&self) -> MutexGuard<'_, SlotState> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+pub struct Sensors {
+    pub cooling: Option<CoolingStatus>,
+    pub gpu: Option<f32>,
+}
+
+/// Affichage provisoire demandé par la fenêtre, jamais enregistré.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Focus {
+    #[default]
+    None,
+    /// Seul cet élément (« appareil/zone ») reste allumé.
+    Zone(String),
+    /// Tout prend cette couleur, pour comparer les appareils.
+    Color(Rgb),
+}
+
+pub struct Engine {
+    focus: Mutex<Focus>,
+    config: Mutex<Config>,
+    pub slots: Vec<Slot>,
+    sensors: Mutex<Sensors>,
+    /// Ventilateurs branchés sur la carte mère.
+    pub case: CaseFans,
+    cooling_rev: AtomicU64,
+    /// Vrai quand la fenêtre est visible.
+    pub watched: AtomicBool,
+    quit: AtomicBool,
+    dirty: Mutex<bool>,
+    render_wake: Condvar,
+}
+
+impl Engine {
+    pub fn start(config: Config) -> (Arc<Self>, Vec<JoinHandle<()>>) {
+        let engine = Arc::new(Self {
+            focus: Mutex::default(),
+            config: Mutex::new(config),
+            slots: DRIVERS
+                .iter()
+                .map(|driver| Slot { driver, state: Mutex::new(SlotState { message: "Recherche…".into(), ..Default::default() }), wake: Condvar::new() })
+                .collect(),
+            sensors: Mutex::default(),
+            case: CaseFans::default(),
+            cooling_rev: AtomicU64::new(1),
+            watched: AtomicBool::new(false),
+            quit: AtomicBool::new(false),
+            dirty: Mutex::new(true),
+            render_wake: Condvar::new(),
+        });
+        let mut threads: Vec<_> = (0..engine.slots.len())
+            .map(|i| {
+                let e = engine.clone();
+                std::thread::spawn(move || e.device_loop(i))
+            })
+            .collect();
+        let e = engine.clone();
+        threads.push(std::thread::spawn(move || e.render_loop()));
+        let e = engine.clone();
+        threads.push(std::thread::spawn(move || e.case.run(&e)));
+        (engine, threads)
+    }
+
+    pub fn config(&self) -> Config {
+        self.config.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    pub fn set_focus(&self, focus: Focus) {
+        *self.focus.lock().unwrap_or_else(|e| e.into_inner()) = focus;
+        self.refresh();
+    }
+
+    /// Ce qu'il faut afficher : les réglages, plus l'élément mis en évidence.
+    fn scene(&self) -> (Config, Option<String>) {
+        let mut cfg = self.config();
+        match self.focus.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+            Focus::None => (cfg, None),
+            Focus::Zone(key) => (cfg, Some(key)),
+            Focus::Color(c) => {
+                (cfg.lights_on, cfg.brightness) = (true, 1.0);
+                (cfg.effect.kind, cfg.effect.color1) = (Kind::Solid, c);
+                (cfg, None)
+            }
+        }
+    }
+
+    pub fn update(&self, change: impl FnOnce(&mut Config)) {
+        let mut c = self.config.lock().unwrap_or_else(|e| e.into_inner());
+        let cooling = c.radiator();
+        change(&mut c);
+        let cooling_changed = c.radiator() != cooling;
+        drop(c);
+        if cooling_changed {
+            self.cooling_rev.fetch_add(1, Relaxed);
+        }
+        self.refresh();
+    }
+
+    pub fn sensors(&self) -> Sensors {
+        *self.sensors.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn refresh(&self) {
+        *self.dirty.lock().unwrap_or_else(|e| e.into_inner()) = true;
+        self.render_wake.notify_all();
+    }
+
+    /// Renvoie les images même si elles n'ont pas changé (équilibre modifié).
+    pub fn resend(&self) {
+        for slot in &self.slots {
+            slot.state().rev += 1;
+            slot.wake.notify_all();
+        }
+    }
+
+    pub fn quitting(&self) -> bool {
+        self.quit.load(Relaxed)
+    }
+
+    pub fn stop(&self) {
+        self.quit.store(true, Relaxed);
+        self.case.wake();
+        self.refresh();
+        self.slots.iter().for_each(|s| s.wake.notify_all());
+    }
+
+    fn render_loop(&self) {
+        let nv = NvGpu::first().ok();
+        let (mut phase, mut last) = (0.0f64, Instant::now());
+        let mut gpu_read: Option<Instant> = None;
+        while !self.quit.load(Relaxed) {
+            let started = Instant::now();
+            let (cfg, only) = self.scene();
+            phase += started.duration_since(last).as_secs_f64().min(0.25) * cfg.effect.rate();
+            last = started;
+
+            let uses_heat = cfg.effect.kind == Kind::Temperature || self.case.needed(cfg.airflow.control);
+            if (uses_heat || self.watched.load(Relaxed)) && gpu_read.is_none_or(|t| t.elapsed() > Duration::from_secs(1)) {
+                let t = nv.as_ref().and_then(NvGpu::temperature);
+                self.sensors.lock().unwrap_or_else(|e| e.into_inner()).gpu = t;
+                gpu_read = Some(started);
+            }
+            let clock = Clock { phase, heat: heat(self.sensors()) };
+            let mut any = false;
+            for slot in &self.slots {
+                any |= self.render_slot(slot, &cfg, only.as_deref(), clock);
+            }
+
+            let animated = any && cfg.lights_on && effects::info(cfg.effect.kind).speed;
+            let wait = if animated { FRAME.saturating_sub(started.elapsed()) } else { Duration::from_millis(1000) };
+            let mut dirty = self.dirty.lock().unwrap_or_else(|e| e.into_inner());
+            if !*dirty && !wait.is_zero() {
+                dirty = self.render_wake.wait_timeout(dirty, wait).unwrap_or_else(|e| e.into_inner()).0;
+            }
+            *dirty = false;
+        }
+    }
+
+    fn render_slot(&self, slot: &Slot, cfg: &Config, only: Option<&str>, clock: Clock) -> bool {
+        let id = slot.driver.id;
+        let dc = cfg.device(id);
+        let (online, zones) = {
+            let s = slot.state();
+            (s.online, s.zones.clone())
+        };
+        if !online || !dc.enabled {
+            return false;
+        }
+        let level = if cfg.lights_on { cfg.brightness * dc.brightness } else { 0.0 };
+        let mut frame = Vec::with_capacity(zones.iter().map(|z| z.leds.len()).sum());
+        for zone in zones.iter() {
+            let [x, y, w, h] = zone_rect(cfg, id, zone);
+            let hidden = zone_hidden(cfg, id, zone);
+            let chosen = only.map(|key| key.split_once('/') == Some((id, zone.id.as_str())));
+            for led in &zone.leds {
+                let seed = frame.len() as u32 ^ (id.len() as u32) << 16;
+                let p = Point { u: (x + led[0] * w) / CANVAS.0, v: (y + led[1] * h) / CANVAS.0, seed };
+                frame.push(match chosen {
+                    _ if hidden => Rgb::BLACK,
+                    Some(false) => Rgb::BLACK,
+                    // lumières éteintes : du blanc, pour quand même le repérer
+                    Some(true) if level <= 0.0 => Rgb::new(255, 255, 255),
+                    _ => effects::sample(&cfg.effect, p, clock).scale(level),
+                });
+            }
+        }
+        let mut s = slot.state();
+        if *s.frame != frame && s.zones.len() == zones.len() {
+            s.frame = Arc::new(frame);
+            s.rev += 1;
+            slot.wake.notify_all();
+        }
+        true
+    }
+
+    /// Sans zones, celles déjà connues restent : le plan ne se vide pas à chaque coupure.
+    fn set_status(&self, slot: &Slot, online: bool, message: String, zones: Option<Vec<Zone>>) {
+        let mut s = slot.state();
+        s.online = online;
+        s.message = message;
+        if let Some(zones) = zones {
+            s.zones = Arc::new(zones);
+        }
+        s.frame = Arc::new(vec![]);
+        drop(s);
+        self.refresh();
+    }
+
+    fn sleep(&self, slot: &Slot, d: Duration) {
+        let s = slot.state();
+        if !self.quit.load(Relaxed) {
+            drop(slot.wake.wait_timeout(s, d));
+        }
+    }
+
+    fn device_loop(&self, index: usize) {
+        let slot = &self.slots[index];
+        let mut failures = 0u32;
+        while !self.quit.load(Relaxed) {
+            match (slot.driver.open)() {
+                Ok(mut dev) => {
+                    self.set_status(slot, true, dev.details(), Some(dev.zones()));
+                    let began = Instant::now();
+                    let end = self.drive(slot, dev.as_mut());
+                    if self.quit.load(Relaxed) {
+                        dev.release();
+                        return;
+                    }
+                    if began.elapsed() > Duration::from_secs(30) {
+                        failures = 0;
+                    }
+                    if let Err(e) = end {
+                        self.set_status(slot, false, format!("{e:#}"), None);
+                    }
+                }
+                Err(e) => {
+                    let msg = format!("{e:#}");
+                    if slot.state().message != msg {
+                        self.set_status(slot, false, msg, None);
+                    }
+                }
+            }
+            if slot.driver.id == "hydro" {
+                self.sensors.lock().unwrap_or_else(|e| e.into_inner()).cooling = None;
+            }
+            failures += 1;
+            // 1 s, 2 s, 4 s puis 8 s entre deux tentatives
+            self.sleep(slot, Duration::from_secs(1 << (failures.clamp(1, 4) - 1)));
+        }
+    }
+
+    /// Envoie les images jusqu'à une erreur, une sortie de veille ou l'arrêt.
+    fn drive(&self, slot: &Slot, dev: &mut dyn RgbDevice) -> anyhow::Result<()> {
+        let is_hydro = slot.driver.id == "hydro";
+        let (mut sent_rev, mut sent_at) = (0, None::<Instant>);
+        let (mut cooled_at, mut applied_at, mut applied_rev) = (None::<Instant>, Instant::now(), 0);
+        let mut last_loop = Instant::now();
+        let mut was_enabled = true;
+        while !self.quit.load(Relaxed) {
+            if last_loop.elapsed() > SLEEP_GAP {
+                return Ok(());
+            }
+            last_loop = Instant::now();
+
+            if is_hydro && cooled_at.is_none_or(|t| t.elapsed() >= COOLING_PERIOD) {
+                let rev = self.cooling_rev.load(Relaxed);
+                let apply = rev != applied_rev || applied_at.elapsed() > COOLING_REAPPLY;
+                let status = dev.cooling(&self.config().radiator(), apply)?;
+                if apply {
+                    (applied_rev, applied_at) = (rev, Instant::now());
+                }
+                self.sensors.lock().unwrap_or_else(|e| e.into_inner()).cooling = status;
+                cooled_at = Some(Instant::now());
+            }
+
+            let enabled = self.config().device(slot.driver.id).enabled;
+            if was_enabled && !enabled {
+                dev.release();
+                return self.wait_enabled(slot, dev);
+            }
+            was_enabled = enabled;
+
+            let s = slot.state();
+            let due = !s.frame.is_empty() && (s.rev != sent_rev || sent_at.is_none_or(|t| t.elapsed() >= dev.refresh_interval()));
+            if due {
+                let (frame, rev) = (s.frame.clone(), s.rev);
+                drop(s);
+                let start = Instant::now();
+                let (cfg, only) = self.scene();
+                let hidden = only.is_some_and(|key| key.split('/').next() != Some(slot.driver.id));
+                let level = if cfg.lights_on && !hidden { cfg.brightness * cfg.device(slot.driver.id).brightness } else { 0.0 };
+                let gain = cfg.gain(slot.driver);
+                if !dev.native(&cfg.effect, level)? {
+                    let leds: Vec<Rgb> = frame.iter().map(|c| c.to_led().balance(gain)).collect();
+                    dev.write(&leds)?;
+                }
+                (sent_rev, sent_at) = (rev, Some(start));
+                slot.state().sent += 1;
+                std::thread::sleep(dev.frame_interval().saturating_sub(start.elapsed()));
+            } else {
+                drop(slot.wake.wait_timeout(s, Duration::from_millis(500)));
+            }
+        }
+        Ok(())
+    }
+
+    /// Éclairage désactivé pour cet appareil ; le refroidissement continue.
+    fn wait_enabled(&self, slot: &Slot, dev: &mut dyn RgbDevice) -> anyhow::Result<()> {
+        let (mut rev_done, mut at) = (0, Instant::now());
+        while !self.quit.load(Relaxed) && !self.config().device(slot.driver.id).enabled {
+            if slot.driver.id == "hydro" {
+                let rev = self.cooling_rev.load(Relaxed);
+                let apply = rev != rev_done || at.elapsed() > COOLING_REAPPLY;
+                let status = dev.cooling(&self.config().radiator(), apply)?;
+                if apply {
+                    (rev_done, at) = (rev, Instant::now());
+                }
+                self.sensors.lock().unwrap_or_else(|e| e.into_inner()).cooling = status;
+            }
+            self.sleep(slot, COOLING_PERIOD);
+        }
+        Ok(())
+    }
+}
+
+pub fn zone_name(cfg: &Config, device: &str, zone: &Zone) -> String {
+    cfg.names.get(&format!("{device}/{}", zone.id)).unwrap_or(&zone.name).clone()
+}
+
+pub fn zone_hidden(cfg: &Config, device: &str, zone: &Zone) -> bool {
+    cfg.hidden.contains(&format!("{device}/{}", zone.id))
+}
+
+pub fn zone_rect(cfg: &Config, device: &str, zone: &Zone) -> [f32; 4] {
+    cfg.layout.get(&format!("{device}/{}", zone.id)).copied().unwrap_or(zone.default_rect)
+}
+
+/// Le plus chaud des deux : liquide (25-45 °C) ou GPU (35-80 °C).
+fn heat(s: Sensors) -> f32 {
+    let liquid = s.cooling.map_or(0.0, |c| (c.liquid - 25.0) / 20.0);
+    let gpu = s.gpu.map_or(0.0, |t| (t - 35.0) / 45.0);
+    liquid.max(gpu).clamp(0.0, 1.0)
+}

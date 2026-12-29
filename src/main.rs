@@ -1,0 +1,51 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod airflow;
+mod airflow_ui;
+mod case_fans;
+mod config;
+mod cooling;
+mod devices;
+mod effects;
+mod engine;
+#[allow(dead_code)] // partagé avec l'assistant
+mod fan_link;
+mod ram_link;
+mod system;
+mod tray;
+mod types;
+mod ui;
+
+use system::Signal;
+
+const SHOW: &str = "Local\\Lueur.Montrer";
+const QUIT: &str = "Local\\Lueur.Quitter";
+
+fn main() {
+    let arg = std::env::args().nth(1).unwrap_or_default();
+    match arg.as_str() {
+        "--scan" => return scan(),
+        "--quitter" => return Signal::new(QUIT).raise(),
+        _ => {}
+    }
+    if !devices::sys::first_instance("Local\\Lueur.Instance") {
+        return Signal::new(SHOW).raise();
+    }
+    let (engine, threads) = engine::Engine::start(config::Config::load());
+    if let Err(e) = ui::run(engine.clone(), arg != "--reduit") {
+        eprintln!("interface : {e}");
+    }
+    let _ = engine.config().save();
+    engine.stop();
+    threads.into_iter().for_each(|t| drop(t.join()));
+}
+
+/// Liste les appareils sans rien y écrire.
+fn scan() {
+    for d in devices::DRIVERS {
+        match (d.open)() {
+            Ok(dev) => println!("OK  {:<30} {}", d.name, dev.details()),
+            Err(e) => println!("--  {:<30} {e:#}", d.name),
+        }
+    }
+}

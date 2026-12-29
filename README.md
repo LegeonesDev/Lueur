@@ -1,0 +1,66 @@
+# Lueur
+
+Contrôle RGB et refroidissement léger pour Windows, en Rust (interface Slint).
+
+| Appareil | Accès | État |
+|---|---|---|
+| Corsair H115i RGB Platinum (LED, pompe, ventilateurs) | HID | testé |
+| Corsair Lighting Node CORE (jusqu'à 6 QL) | HID | testé |
+| MSI X570 Gaming Pro Carbon | HID | testé |
+| MSI RTX 3080 Gaming X Trio | I2C via NVAPI | testé |
+| Logitech G502 X PLUS | HID++ | testé |
+| Keychron V6 Ultra 8K | HID, en USB seulement | testé |
+| G.Skill Trident Z RGB (4 x 5 LED) | SMBus, via PawnIO et `lueur-ram.exe` | testé |
+
+« Testé » : l'appareil accepte les commandes. L'ordre des LED reste à confirmer à l'œil.
+
+## Commandes
+
+```
+cargo test
+cargo build --release      # target/release/lueur.exe
+lueur --scan               # liste les appareils (Lueur fermé), sans changer les couleurs
+lueur --reduit             # démarre dans la zone de notification
+lueur --quitter            # ferme l'instance en cours
+```
+
+Réglages : `%APPDATA%\Lueur\config.json`.
+
+## RAM
+
+PawnIO n'accepte que les administrateurs. Un assistant séparé, `lueur-ram.exe`, est donc installé dans `Program Files\Lueur` et lancé par la tâche planifiée « Lueur RAM ». Il ne reçoit que des couleurs. Lueur lui-même reste sans privilège.
+
+```
+scripts\installer-ram.ps1 -PawnIO chemin\PawnIO_setup.exe   # en administrateur
+scripts\installer-ram.ps1 -Desinstaller
+```
+
+Toute modification de `src/bin/lueur-ram.rs`, `src/pawn.rs`, `src/superio.rs`, `src/fan_link.rs` ou `src/ram_link.rs` demande de relancer ce script.
+
+## Ventilateurs de la carte mère et flux d'air
+
+`lueur-ram.exe --ventilateurs` (tâche « Lueur ventilateurs ») lit et pilote les prises SYS_FAN1 à 4 du NCT6797D : `src/superio.rs` côté administrateur, `src/case_fans.rs` côté Lueur, `src/fan_link.rs` pour le dialogue. `--ventilos <fichier>` fait un relevé sans rien changer.
+
+- Seuls les registres des quatre prises SYS_FAN sont écrits, jamais ceux de PUMP_FAN ni de CPU_FAN.
+- 30 % au minimum ; arrêt d'une seule prise à la fois, 15 s au plus (repérage).
+- Le BIOS reprend la main dès que Lueur se ferme ou se tait 5 s. Ses réglages sont gardés dans `Program Files\Lueur\ventilateurs.txt` tant qu'une prise est pilotée.
+- Essayé sur le matériel le 2026-12-29 : pilotage (57 -> 30 %) et retour au BIOS à la fermeture.
+- `Airflow.trims` : écart de ±30 points (radiateur, puis SYS_FAN1 à 4), commun à tous les profils ; voir `cooling::trimmed`.
+
+`src/airflow.rs` estime le flux (écoulement potentiel 2D) ; `src/tray.rs` gère l'icône et le panneau rapide.
+
+Déploiement : `lueur.exe` dans `%LOCALAPPDATA%\Programs\Lueur`, avec `lueur-ram.exe` et `installer-ram.ps1` dans son dossier `assistant` (bouton « Autoriser l'accès »). `cargo build --profile essai` compile plus vite pour les essais.
+
+## Règles à garder
+
+- Modifier un profil (`Config::edit_profile`) ne touche aux réglages en cours que si ce profil est actif.
+- `Config.hidden` : éléments non branchés, éteints et absents du plan. Un appareil déconnecté garde ses zones.
+- Ne rien enregistrer dans la mémoire flash des appareils (octet 184 de la carte mère, registre 0x3F du GPU, commande 0x02 du Keychron).
+- La courbe de ventilation est exécutée par le H115i lui-même ; toute courbe passe par `cooling::sanitize`.
+- L'assistant RAM n'écrit qu'aux adresses 0x70-0x77, jamais au SPD (0x30-0x37, 0x50-0x57) ni la valeur 0xAA (enregistrement).
+- Les couleurs sont converties pour les LED (`Rgb::to_led`) juste avant l'envoi ; l'aperçu reste en couleurs d'écran.
+- `Driver.gain` compense les LED dont une couleur est plus faible (le bleu du H115i) ; l'utilisateur l'ajuste dans Appareils > Couleurs.
+- `Focus` (élément mis en évidence, couleur de comparaison) n'est jamais enregistré.
+- Un appareil = un fichier dans `src/devices/`, déclaré dans `DRIVERS`.
+
+Licence GPL-3.0-or-later : protocoles repris d'OpenRGB et de liquidctl. `assets/SmbusPIIX4.bin` et `assets/LpcIO.bin` : PawnIO.Modules 0.2.12, LGPL-2.1.
