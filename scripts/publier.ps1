@@ -86,12 +86,14 @@ Write-Host 'Envoi sur le VPS'
 Assert-Ok 'connexion au VPS'
 & $scp -q -r "$dossier\." "${Serveur}:lueur/envoi/"
 Assert-Ok 'envoi'
-& $ssh $Serveur 'cd ~/lueur && chmod -R a+rX envoi && mv envoi/telecharger/* site/telecharger/ && mv envoi/*.png site/ && mv envoi/index.html site/ && mv envoi/version.json site/ && rm -r envoi'
+& $scp -q "$racine\site\docker-compose.yml" "${Serveur}:lueur/"
+Assert-Ok 'envoi du conteneur'
+& $ssh $Serveur 'cd ~/lueur && chmod -R a+rX envoi && mv envoi/telecharger/* site/telecharger/ && mv envoi/*.png site/ && mv envoi/index.html site/ && mv envoi/version.json site/ && rm -r envoi && docker compose up -d --quiet-pull 2>&1'
 Assert-Ok 'mise en place'
 
 # --- vérification depuis internet, comme le ferait Lueur
 $recu = "$sortie\verification.exe"
-& $curl -q --silent --show-error --fail --output $recu "$Site/telecharger/Lueur-Setup-$version.exe"
+& $curl -q --silent --show-error --fail --retry 20 --retry-delay 5 --retry-all-errors --output $recu "$Site/telecharger/Lueur-Setup-$version.exe"
 Assert-Ok 'téléchargement de vérification'
 if ((Get-FileHash $recu).Hash -ne (Get-FileHash $setup).Hash) { throw 'le fichier en ligne est différent' }
 Remove-Item $recu

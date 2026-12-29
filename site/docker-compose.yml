@@ -16,6 +16,9 @@ services:
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/version.json"]
       interval: 60s
+      # Traefik ignore un conteneur tant qu'il n'est pas déclaré sain
+      start_period: 30s
+      start_interval: 2s
     labels:
       traefik.enable: "true"
       traefik.http.services.lueur.loadbalancer.server.port: "8080"
