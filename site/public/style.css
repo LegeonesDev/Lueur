@@ -185,6 +185,7 @@ footer .discret { margin-top: 48px; }
   .titre { min-width: 100%; margin-bottom: -4px; }
   .choix button { padding: 8px 12px; }
 }
+@media (scripting: none) { .demo { display: none; } }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   * { transition: none !important; }
