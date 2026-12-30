@@ -2,7 +2,9 @@ import { Slider, Switch, ScrollView, LineEdit, ComboBox, Palette } from "std-wid
 
 export struct EffectItem { name: string, from: color, to: color, colors: int, speed: bool, shape: bool }
 // Profil en cours de modification
-export struct Draft { lights: bool, brightness: float, effect: int, speed: float, scale: float, angle: float, color1: color, color2: color, cooling: bool, curve: int, pump: int, trim0: float, trim1: float, trim2: float, trim3: float, trim4: float }
+export struct Draft { lights: bool, brightness: float, effect: int, speed: float, scale: float, angle: float, color1: color, color2: color, cooling: bool, curve: int, pump: int, trim0: float, trim1: float, trim2: float, trim3: float, trim4: float, goal0: float, goal1: float }
+export struct CareItem { name: string, value: string, note: string, high: bool }
+export struct CalItem { name: string, text: string, avoid: string }
 export struct CurvePoint { x: float, temp: int, duty: int }
 export struct ZoneItem { key: string, name: string, x: float, y: float, w: float, h: float }
 export struct DeviceItem { id: string, name: string, message: string, online: bool, enabled: bool, brightness: float }
@@ -122,10 +124,11 @@ component Setting inherits HorizontalLayout {
     in property <float> minimum: 0;
     in property <float> maximum: 100;
     in-out property <float> value;
+    in property <length> label-width: 92px;
     callback changed(float);
     spacing: 14px;
     height: 32px;
-    Label { text: root.text; width: 92px; }
+    Label { text: root.text; width: root.label-width; }
     Slider {
         minimum: root.minimum;
         maximum: root.maximum;
@@ -303,7 +306,7 @@ component CoolingChart inherits Rectangle {
     in property <[CurvePoint]> points;
     in property <float> marker;
     in property <bool> dimmed;
-    in-out property <float> hover: -1;
+    callback hover-moved(float);
     pure callback path(int, int, float) -> string;
     callback moved(int, float);
     property <bool> history: root.tab == 2;
@@ -332,8 +335,8 @@ component CoolingChart inherits Rectangle {
         if root.history: Rectangle {
             if over.has-hover: Rectangle { x: over.mouse-x; width: 1px; background: #ffffff70; }
             over := TouchArea {
-                changed mouse-x => { root.hover = self.has-hover ? self.mouse-x / self.width : -1; }
-                changed has-hover => { root.hover = self.has-hover ? self.mouse-x / self.width : -1; }
+                changed mouse-x => { root.hover-moved(self.has-hover ? self.mouse-x / self.width : -1); }
+                changed has-hover => { root.hover-moved(self.has-hover ? self.mouse-x / self.width : -1); }
             }
         }
         for p[i] in root.points: Rectangle {
@@ -513,7 +516,31 @@ export component App inherits Window {
     in property <string> battery;
     in property <int> battery-level: -1;
     in property <bool> battery-low;
-    property <[string]> curve-names: ["Silencieux", "Équilibré", "Performance", "Perso"];
+    property <[string]> curve-names: ["Silencieux", "Équilibré", "Performance", "Perso", "Cible"];
+    in-out property <float> goal-liquid;
+    in-out property <float> goal-gpu;
+    in property <float> goal-min-liquid;
+    in property <float> goal-max-liquid;
+    in property <float> goal-min-gpu;
+    in property <float> goal-max-gpu;
+    in property <string> goal-text;
+    callback goals-changed();
+    in property <[CareItem]> care;
+    in property <string> care-since;
+    property <bool> care-confirm;
+    callback cleaned();
+    // calibrage des ventilateurs
+    property <bool> cal-open;
+    in property <[CalItem]> cal-fans;
+    in property <bool> cal-running;
+    in property <float> cal-progress;
+    in property <string> cal-text;
+    callback calibrate-fans(bool);
+    in-out property <int> listening: -1;
+    in property <string> listen-text;
+    in-out property <float> listen-duty: 45;
+    callback listen(int, float);
+    callback avoid(int, float);
     in-out property <int> chart-tab;
     in-out property <int> chart-rev;
     in property <[CurvePoint]> chart-points;
@@ -853,11 +880,40 @@ export component App inherits Window {
                             HorizontalLayout {
                                 spacing: 18px;
                                 alignment: start;
-                                for name[i] in ["Radiateur", "Boîtier", "Historique"]: ChartTab { text: name; active: root.chart-tab == i; clicked => { root.chart-tab = i; root.chart-tab-changed(); } }
-                                if root.chart-tab == 2: Rectangle { width: 24px; }
+                                for i in root.curve == 4 ? [0, 2, 3] : [0, 1, 2, 3]: ChartTab { text: root.curve == 4 && i == 0 ? "Cible" : ["Radiateur", "Boîtier", "Historique", "Suivi"][i]; active: root.chart-tab == i || (root.curve == 4 && i == 0 && root.chart-tab == 1); clicked => { root.chart-tab = i; root.care-confirm = false; root.chart-tab-changed(); } }
+                                if root.chart-tab == 2: Rectangle { width: 10px; }
                                 for name[i] in root.chart-tab == 2 ? ["1 h", "24 h", "30 j"] : []: ChartTab { text: name; active: root.chart-span == i; clicked => { root.chart-span = i; } }
                             }
-                            CoolingChart {
+                            if root.curve == 4 && root.chart-tab < 2: VerticalLayout {
+                                height: 221px;
+                                spacing: 8px;
+                                Setting { text: "Liquide"; label-width: 112px; unit: " °C"; minimum: root.goal-min-liquid; maximum: root.goal-max-liquid; value <=> root.goal-liquid; changed => { root.goals-changed(); } }
+                                Setting { text: "Carte graphique"; label-width: 112px; unit: " °C"; minimum: root.goal-min-gpu; maximum: root.goal-max-gpu; value <=> root.goal-gpu; changed => { root.goals-changed(); } }
+                                Text { text: root.goal-text; color: Theme.text; font-size: 13px; wrap: word-wrap; }
+                                Label { text: "Lueur cherche la vitesse la plus basse qui tient ces températures : le radiateur suit le liquide, le boîtier suit la carte graphique. Si une température s'éloigne trop, tout accélère."; wrap: word-wrap; font-size: 12px; }
+                                Rectangle { vertical-stretch: 1; }
+                            }
+                            if root.chart-tab == 3: VerticalLayout {
+                                height: 221px;
+                                spacing: 5px;
+                                for c in root.care: HorizontalLayout {
+                                    spacing: 10px;
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        Text { text: c.name; color: Theme.text; font-size: 13px; }
+                                        Label { text: c.note; font-size: 12px; color: c.high ? Theme.warn : Theme.muted; overflow: elide; }
+                                    }
+                                    Text { text: c.value; color: c.high ? Theme.warn : Theme.text; font-weight: 600; vertical-alignment: center; }
+                                }
+                                Rectangle { vertical-stretch: 1; }
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    Label { text: root.care-confirm ? "Recommencer la référence de deux semaines ?" : root.care-since; font-size: 12px; wrap: word-wrap; horizontal-stretch: 1; }
+                                    if root.care-confirm: Pill { text: "Annuler"; clicked => { root.care-confirm = false; } }
+                                    Pill { text: root.care-confirm ? "Oui" : "J'ai nettoyé"; active: root.care-confirm; clicked => { if (root.care-confirm) { root.cleaned(); } root.care-confirm = !root.care-confirm; } }
+                                }
+                            }
+                            if root.chart-tab == 2 || (root.chart-tab < 2 && root.curve != 4): CoolingChart {
                                 tab: root.chart-tab;
                                 rev: root.chart-rev;
                                 span: root.chart-span;
@@ -866,7 +922,7 @@ export component App inherits Window {
                                 dimmed: root.chart-tab == 0 ? !root.cooling-enabled : !root.air-control;
                                 path(kind, rev, ratio) => { root.chart-path(kind, rev, ratio) }
                                 moved(i, duty) => { root.chart-moved(i, duty); }
-                                hover <=> chart-hover.x-ratio;
+                                hover-moved(x) => { chart-hover.x-ratio = x; }
                             }
                             chart-hover := Rectangle { property <float> x-ratio: -1; height: 0; }
                             if root.chart-tab == 2: HorizontalLayout {
@@ -876,7 +932,7 @@ export component App inherits Window {
                                 Legend { ink: Theme.series2; text: "Carte graphique"; }
                                 Legend { ink: Theme.series3; text: "Processeur"; }
                             }
-                            Label {
+                            if root.chart-tab == 2 || (root.chart-tab < 2 && root.curve != 4): Label {
                                 wrap: word-wrap;
                                 font-size: 12px;
                                 height: 34px;
@@ -887,7 +943,48 @@ export component App inherits Window {
                             }
                         }
                     }
-                    Panel {
+                    if root.cal-open: Panel {
+                        VerticalLayout {
+                            padding: 18px;
+                            padding-top: 14px;
+                            padding-bottom: 12px;
+                            spacing: 9px;
+                            alignment: start;
+                            HorizontalLayout {
+                                spacing: 12px;
+                                Text { text: "Calibrage"; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; }
+                                Pill { text: "Retour"; clicked => { root.listening = -1; root.listen(-1, 0); root.cal-open = false; } }
+                            }
+                            for f[i] in root.cal-fans: HorizontalLayout {
+                                spacing: 8px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    horizontal-stretch: 1;
+                                    Text { text: f.name; color: Theme.text; font-size: 13px; overflow: elide; }
+                                    Label { text: f.avoid == "" ? f.text : f.text + " · " + f.avoid; font-size: 12px; overflow: elide; }
+                                }
+                                if i > 0 && !root.cal-running && !root.air-missing: Pill { text: "Écouter"; active: root.listening == i; clicked => { root.listening = root.listening == i ? -1 : i; root.listen(root.listening, root.listen-duty); } }
+                            }
+                            Rectangle { height: 1px; background: Theme.line; }
+                            if root.listening < 0: Label { text: root.cal-text != "" ? root.cal-text : "Mesure la vitesse de chaque ventilateur, de 100 à 30 %. Deux minutes environ, et ça s'entend. À faire au repos."; font-size: 12px; wrap: word-wrap; }
+                            if root.cal-running: Rectangle {
+                                height: 4px;
+                                border-radius: 2px;
+                                background: Theme.raised;
+                                Rectangle { x: 0; width: parent.width * root.cal-progress; border-radius: 2px; background: Theme.accent; }
+                            }
+                            if root.listening < 0: Pill { text: root.cal-running ? "Arrêter" : "Lancer le calibrage"; active: !root.cal-running; clicked => { root.calibrate-fans(!root.cal-running); } }
+                            if root.listening >= 0: Label { text: "Cherche la vitesse qui résonne ou qui siffle : Lueur sautera cette plage. " + root.listen-text; font-size: 12px; wrap: word-wrap; }
+                            if root.listening >= 0: Slider { minimum: 30; maximum: 100; value <=> root.listen-duty; accessible-label: "Puissance écoutée"; changed(v) => { root.listen(root.listening, v); } }
+                            if root.listening >= 0: HorizontalLayout {
+                                spacing: 8px;
+                                Pill { text: "Éviter cette vitesse"; active: true; clicked => { root.avoid(root.listening, root.listen-duty); } }
+                                if root.listening < root.cal-fans.length && root.cal-fans[root.listening].avoid != "": Pill { text: "Ne rien éviter"; clicked => { root.avoid(root.listening, 0); } }
+                                Rectangle { }
+                            }
+                        }
+                    }
+                    if !root.cal-open: Panel {
                         VerticalLayout {
                             padding: 18px;
                             padding-top: 14px;
@@ -895,8 +992,9 @@ export component App inherits Window {
                             spacing: 10px;
                             alignment: start;
                             HorizontalLayout {
-                                spacing: 12px;
-                                Text { text: "Tous les ventilateurs"; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; }
+                                spacing: 8px;
+                                Text { text: "Tous les ventilateurs"; color: Theme.text; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                                Pill { text: root.cal-running ? "Calibrage…" : "Calibrer"; active: root.cal-running; clicked => { root.cal-open = true; } }
                                 if root.cool-fans.length > 0: Pill { text: "Tout à zéro"; clicked => { root.trims-reset(); } }
                             }
                             for f[i] in root.cool-fans: VerticalLayout {
@@ -1095,6 +1193,8 @@ export component App inherits Window {
                                 for name[i] in root.curve-names: Pill { horizontal-stretch: 1; min-width: 60px; text: name; active: root.draft.curve == i; clicked => { root.draft.curve = i; root.draft-changed(); } }
                             }
                             if root.draft.curve == 3: Label { text: "La courbe Perso se dessine dans Refroidissement, quand ce profil est actif."; wrap: word-wrap; font-size: 12px; }
+                            if root.draft.curve == 4: Setting { text: "Liquide"; label-width: 112px; unit: " °C"; minimum: root.goal-min-liquid; maximum: root.goal-max-liquid; value <=> root.draft.goal0; changed => { root.draft-changed(); } }
+                            if root.draft.curve == 4: Setting { text: "Carte graphique"; label-width: 112px; unit: " °C"; minimum: root.goal-min-gpu; maximum: root.goal-max-gpu; value <=> root.draft.goal1; changed => { root.draft-changed(); } }
                             Label { text: "Pompe"; }
                             HorizontalLayout {
                                 spacing: 6px;
@@ -1518,8 +1618,8 @@ export component Flyout inherits Window {
         }
         Setting { text: "Luminosité"; unit: " %"; value <=> root.brightness; changed(v) => { root.brightness-changed(v); } }
         Label { text: "Ventilation"; }
-        for row in [["Silencieux", "Équilibré"], ["Performance", "Perso"]]: HorizontalLayout {
-            property <int> first: row[0] == "Silencieux" ? 0 : 2;
+        for row in [["Silencieux", "Équilibré"], ["Performance", "Perso"], ["Cible"]]: HorizontalLayout {
+            property <int> first: row[0] == "Silencieux" ? 0 : row[0] == "Performance" ? 2 : 4;
             spacing: 6px;
             for name[i] in row: Pill { width: 151px; text: name; active: root.curve == first + i; clicked => { root.curve-picked(first + i); } }
         }

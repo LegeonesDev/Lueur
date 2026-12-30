@@ -25,10 +25,10 @@ pub const PRESETS: [(&str, Curve); 3] = [
 ];
 /// Rang du réglage « Perso », après les préréglages.
 pub const CUSTOM: usize = PRESETS.len();
-
-pub fn preset_name(i: usize) -> &'static str {
-    PRESETS.get(i).map_or("Perso", |p| p.0)
-}
+/// Rang du réglage « Cible » (voir `target`).
+pub const TARGET: usize = CUSTOM + 1;
+/// Cibles permises : liquide, puis carte graphique.
+pub const GOALS: [(u8, u8); 2] = [(30, 45), (55, 75)];
 
 /// Ventilateurs du boîtier, selon la carte graphique puis le processeur.
 type Small = [(u8, u8); 5];
@@ -68,26 +68,65 @@ pub struct CoolingConfig {
     /// Courbes « Perso » : puissance à chaque température de `*_TEMPS`.
     pub radiator: [u8; EDIT_POINTS],
     pub case: [u8; EDIT_POINTS],
+    /// Températures du mode « Cible » : liquide, carte graphique.
+    pub goals: [u8; 2],
+    /// Puissance imposée au radiateur pour l'instant (cible, calibrage).
+    #[serde(skip)]
+    pub hold: Option<u8>,
 }
 
 impl Default for CoolingConfig {
     fn default() -> Self {
-        Self { enabled: true, pump: PumpMode::Balanced, preset: 1, trims: [0; 5], radiator: [28, 31, 40, 60, 84, 100], case: [35, 40, 50, 66, 86, 100] }
+        Self { enabled: true, pump: PumpMode::Balanced, preset: 1, trims: [0; 5], radiator: [28, 31, 40, 60, 84, 100], case: [35, 40, 50, 66, 86, 100], goals: [36, 68], hold: None }
     }
 }
 
 /// Les courbes « Perso » ne comptent que si elles servent.
 impl PartialEq for CoolingConfig {
     fn eq(&self, o: &Self) -> bool {
-        let same = (self.enabled, self.pump, self.preset.min(CUSTOM), self.trims) == (o.enabled, o.pump, o.preset.min(CUSTOM), o.trims);
-        same && (self.preset < CUSTOM || (self.radiator, self.case) == (o.radiator, o.case))
+        let same = (self.enabled, self.pump, self.kind(), self.trims) == (o.enabled, o.pump, o.kind(), o.trims);
+        same && match self.kind() {
+            CUSTOM => (self.radiator, self.case) == (o.radiator, o.case),
+            TARGET => self.goals == o.goals,
+            _ => true,
+        }
     }
 }
 
 impl CoolingConfig {
+    /// Un rang inconnu (fichier modifié) vaut « Perso ».
+    fn kind(&self) -> usize {
+        if self.preset == TARGET { TARGET } else { self.preset.min(CUSTOM) }
+    }
+
+    pub fn targeted(&self) -> bool {
+        self.preset == TARGET
+    }
+
+    pub fn name(&self) -> String {
+        match self.kind() {
+            CUSTOM => "Perso".into(),
+            TARGET => format!("Cible {:.0} °C", self.goals()[0]),
+            i => PRESETS[i].0.into(),
+        }
+    }
+
+    pub fn goals(&self) -> [f32; 2] {
+        std::array::from_fn(|i| self.goals[i].clamp(GOALS[i].0, GOALS[i].1) as f32)
+    }
+
+    /// Préréglage dont on part ; aucun pour « Perso ».
+    fn preset(&self) -> Option<usize> {
+        match self.kind() {
+            CUSTOM => None,
+            TARGET => Some(1),
+            i => Some(i),
+        }
+    }
+
     fn radiator_base(&self) -> Curve {
-        if let Some(p) = PRESETS.get(self.preset) {
-            return p.1;
+        if let Some(i) = self.preset() {
+            return PRESETS[i].1;
         }
         let mut c = [(60, 100); CURVE_POINTS];
         for (i, (t, d)) in RADIATOR_TEMPS.into_iter().zip(self.radiator).enumerate() {
@@ -98,14 +137,17 @@ impl CoolingConfig {
     }
 
     fn case_base(&self) -> Vec<(u8, u8)> {
-        match GPU_CURVES.get(self.preset) {
-            Some(c) => c.to_vec(),
+        match self.preset() {
+            Some(i) => GPU_CURVES[i].to_vec(),
             None => CASE_TEMPS.into_iter().zip(self.case).chain([(95, 100)]).collect(),
         }
     }
 
     /// Courbe envoyée au H115i, écart compris.
     pub fn curve(&self) -> Curve {
+        if self.targeted() || self.hold.is_some() {
+            return held(self.hold.unwrap_or(40), if self.targeted() { self.goals()[0] as u8 + 2 } else { 42 });
+        }
         sanitize(self.radiator_base().map(|(t, d)| (t, trimmed(d, self.trims[0]))))
     }
 
@@ -131,7 +173,7 @@ impl CoolingConfig {
         if i >= EDIT_POINTS {
             return;
         }
-        if self.preset < CUSTOM {
+        if self.kind() != CUSTOM {
             (self.radiator, self.case) = (self.points(Which::Radiator).map(|p| p.1), self.points(Which::Case).map(|p| p.1));
             self.preset = CUSTOM;
         }
@@ -145,13 +187,36 @@ impl CoolingConfig {
 
     /// Puissance de base des ventilateurs du boîtier : le composant le plus exigeant décide.
     pub fn case_duty(&self, gpu: f32, liquid: f32, cpu: Option<f32>) -> u8 {
-        let heat = match CPU_CURVES.get(self.preset) {
-            Some(c) => interpolate(&self.case_base(), gpu).max(cpu.map_or(0.0, |t| interpolate(c, t))),
+        let heat = match self.preset() {
+            Some(i) => interpolate(&self.case_base(), gpu).max(cpu.map_or(0.0, |t| interpolate(&CPU_CURVES[i], t))),
             None => interpolate(&self.case_base(), cpu.map_or(gpu, |t| gpu.max(t - CPU_OFFSET))),
         };
         // une courbe « Perso » garde au moins la sécurité du mode silencieux
-        let by_liquid = PRESETS.get(self.preset).unwrap_or(&PRESETS[0]).1;
+        let by_liquid = PRESETS[self.preset().unwrap_or(0)].1;
         heat.max(interpolate(&by_liquid, liquid)).round() as u8
+    }
+
+    /// Mode « Cible » : la puissance trouvée pour la carte graphique, relevée si une
+    /// température s'éloigne vraiment. Le processeur garde la sécurité du mode silencieux.
+    pub fn case_goal(&self, found: f32, gpu: f32, liquid: f32, cpu: Option<f32>) -> u8 {
+        let [l, g] = self.goals().map(|t| t as u8);
+        let safety = interpolate(&[(l + 4, 30), (l + 10, 100)], liquid).max(interpolate(&[(g + 4, 30), (g + 12, 100)], gpu));
+        found.max(safety).max(cpu.map_or(0.0, |t| interpolate(&CPU_CURVES[0], t))).round() as u8
+    }
+}
+
+/// Puissance fixe jusqu'à `limit` °C, puis montée jusqu'au maximum. Le H115i l'exécute
+/// lui-même : si Lueur s'arrête là, il refroidit quand même.
+fn held(duty: u8, limit: u8) -> Curve {
+    let (d, t) = (duty.clamp(20, 100), limit.clamp(30, 47));
+    sanitize([(20, d), (26, d), (t, d), (t + 4, d.max(60)), (t + 8, 100), (57, 100), (60, 100)])
+}
+
+/// Plafond du mode « Cible » : pas plus fort que « Performance » à cette température.
+pub fn loudest(which: Which, t: f32) -> f32 {
+    match which {
+        Which::Radiator => interpolate(&PRESETS[2].1, t),
+        Which::Case => interpolate(&GPU_CURVES[2], t),
     }
 }
 
@@ -165,11 +230,16 @@ fn floor(which: Which, i: usize) -> u8 {
 }
 
 pub fn interpolate(curve: &[(u8, u8)], t: f32) -> f32 {
-    let (first, last) = (curve[0], curve[curve.len() - 1]);
-    match curve.windows(2).find(|w| t >= w[0].0 as f32 && t < w[1].0 as f32) {
-        Some(w) => w[0].1 as f32 + (t - w[0].0 as f32) / (w[1].0 - w[0].0) as f32 * (w[1].1 as f32 - w[0].1 as f32),
-        None if t < first.0 as f32 => first.1 as f32,
-        None => last.1 as f32,
+    let points: Vec<(f32, f32)> = curve.iter().map(|p| (p.0 as f32, p.1 as f32)).collect();
+    interpolate_f(&points, t)
+}
+
+pub fn interpolate_f(points: &[(f32, f32)], x: f32) -> f32 {
+    let (first, last) = (points[0], points[points.len() - 1]);
+    match points.windows(2).find(|w| x >= w[0].0 && x < w[1].0) {
+        Some(w) => w[0].1 + (x - w[0].0) / (w[1].0 - w[0].0) * (w[1].1 - w[0].1),
+        None if x < first.0 => first.1,
+        None => last.1,
     }
 }
 
@@ -224,7 +294,7 @@ mod tests {
         assert_eq!(with(0).case_duty(40.0, 58.0, None), 100);
         assert_eq!(with(0).case_duty(40.0, 25.0, Some(95.0)), 100);
         assert_eq!(with(CUSTOM).case_duty(40.0, 58.0, None), 100, "la sécurité du liquide reste");
-        for p in 0..=CUSTOM {
+        for p in 0..=TARGET {
             for run in [|c: &CoolingConfig, t: f32| c.case_duty(t, 25.0, None), |c: &CoolingConfig, t: f32| c.case_duty(30.0, 25.0, Some(t))] {
                 let all: Vec<u8> = (20..110).map(|t| run(&with(p), t as f32)).collect();
                 assert!(all.windows(2).all(|w| w[0] <= w[1]) && all[0] >= 30 && all[89] == 100, "{p}");
@@ -249,6 +319,31 @@ mod tests {
         // un fichier modifié à la main ne rend pas la courbe dangereuse
         let bad = CoolingConfig { preset: 9, radiator: [90, 0, 0, 0, 0, 0], case: [0; 6], ..Default::default() };
         assert!(bad.curve().windows(2).all(|w| w[0].1 <= w[1].1) && bad.curve()[5].1 >= 70);
+    }
+
+    #[test]
+    fn a_held_speed_still_protects() {
+        for (preset, hold) in [(0, Some(20)), (TARGET, None), (TARGET, Some(25)), (CUSTOM, Some(0)), (TARGET, Some(100))] {
+            for goal in [0, 30, 36, 45, 255] {
+                let c = CoolingConfig { hold, goals: [goal, 60], ..with(preset) }.curve();
+                assert_eq!(sanitize(c), c);
+                assert!(c.windows(2).all(|w| w[0].0 < w[1].0), "températures distinctes : {c:?}");
+                assert_eq!(interpolate(&c, EMERGENCY_TEMP), 100.0, "{c:?}");
+                assert_eq!(interpolate(&c, 25.0) as u8, hold.unwrap_or(40).max(20));
+            }
+        }
+    }
+
+    #[test]
+    fn goals_keep_a_safety() {
+        let c = CoolingConfig { goals: [36, 65], ..with(TARGET) };
+        assert_eq!(c.case_goal(30.0, 60.0, 30.0, Some(50.0)), 30);
+        assert_eq!([(80.0, 30.0, None), (50.0, 47.0, None), (50.0, 30.0, Some(95.0))].map(|(g, l, p)| c.case_goal(30.0, g, l, p)), [100; 3]);
+        assert!(c == CoolingConfig { radiator: [50; 6], ..c.clone() } && c != CoolingConfig { goals: [37, 65], ..c.clone() } && c != with(CUSTOM));
+        assert_eq!((c.name().as_str(), with(0).name().as_str(), with(77).name().as_str()), ("Cible 36 °C", "Silencieux", "Perso"));
+        let mut c = c;
+        c.move_point(Which::Case, 2, 60);
+        assert_eq!(c.preset, CUSTOM);
     }
 
     #[test]

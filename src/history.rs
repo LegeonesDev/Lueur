@@ -113,7 +113,11 @@ impl History {
 }
 
 pub fn write(text: &str) {
-    let (path, tmp) = (path(), path().with_extension("tmp"));
+    write_to(path(), text)
+}
+
+pub fn write_to(path: std::path::PathBuf, text: &str) {
+    let tmp = path.with_extension("tmp");
     let _ = std::fs::create_dir_all(Config::folder());
     if std::fs::write(&tmp, text).is_ok() {
         let _ = std::fs::rename(tmp, path);

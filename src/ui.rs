@@ -6,8 +6,8 @@ use crate::effects::{self, Kind};
 use crate::devices::openrgb;
 use crate::engine::{zone_hidden, zone_name, zone_rect, Engine, Focus, CANVAS};
 use crate::types::Rgb;
-use crate::{airflow::Sim, airflow_ui, alerts, auto, auto_ui, chart_ui, hotkeys, journal, share, system, tray, update};
-use slint::{Color, ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, Timer, TimerMode, VecModel};
+use crate::{airflow::Sim, airflow_ui, alerts, auto, auto_ui, care_ui, chart_ui, hotkeys, journal, share, system, tray, update};
+use slint::{Color, ComponentHandle, Image, Model, ModelRc, PhysicalPosition, PhysicalSize, Rgba8Pixel, SharedPixelBuffer, Timer, TimerMode, VecModel};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::atomic::Ordering::Relaxed;
@@ -96,11 +96,12 @@ pub fn run(engine: Arc<Engine>, arg: &str) -> Result<(), Box<dyn std::error::Err
     };
     chart_ui::wire(&app, &engine, changed.clone());
     auto_ui::wire(&app, &engine, changed.clone());
+    care_ui::wire(&app, &engine, changed.clone());
 
     // rafraîchissement, actif seulement quand la fenêtre est visible
     let refresh = Rc::new(Timer::default());
     let tick = {
-        let (weak, engine) = (app.as_weak(), engine.clone());
+        let (weak, engine, save) = (app.as_weak(), engine.clone(), save.clone());
         let (count, buffer) = (Cell::new(0u32), RefCell::new(Vec::new()));
         let sim = RefCell::new(Sim::default());
         move || {
@@ -110,6 +111,10 @@ pub fn run(engine: Arc<Engine>, arg: &str) -> Result<(), Box<dyn std::error::Err
             if n % 15 == 0 {
                 if app.get_page() == COOLING_PAGE {
                     chart_ui::push(&app, &engine, false);
+                    care_ui::push(&app, &engine);
+                }
+                if remember_window(&app, &engine) {
+                    save();
                 }
                 push_status(&app, &engine, &zones, &devices);
             }
@@ -133,6 +138,9 @@ pub fn run(engine: Arc<Engine>, arg: &str) -> Result<(), Box<dyn std::error::Err
         move || {
             let Some(app) = weak.upgrade() else { return };
             push_config(&app, &engine);
+            if !app.window().is_visible() {
+                place_window(&app, &engine);
+            }
             engine.watched.store(true, Relaxed);
             engine.refresh();
             let tick = tick.clone();
@@ -199,6 +207,31 @@ pub fn run(engine: Arc<Engine>, arg: &str) -> Result<(), Box<dyn std::error::Err
     Ok(())
 }
 
+/// Rouvre la fenêtre là où elle était, si cet écran est toujours branché.
+fn place_window(app: &App, engine: &Engine) {
+    let Some([x, y, w, h]) = engine.config().window else { return };
+    // le milieu de la barre de titre doit rester attrapable
+    if w > 0 && h > 0 && system::on_screen(x + w / 2, y + 10) {
+        app.window().set_position(PhysicalPosition::new(x, y));
+        app.window().set_size(PhysicalSize::new(w as u32, h as u32));
+    }
+}
+
+/// Note la place de la fenêtre ; vrai si elle a changé.
+fn remember_window(app: &App, engine: &Engine) -> bool {
+    let w = app.window();
+    if !w.is_visible() || w.is_minimized() || w.is_maximized() || w.is_fullscreen() {
+        return false;
+    }
+    let (p, s) = (w.position(), w.size());
+    let now = Some([p.x, p.y, s.width as i32, s.height as i32]);
+    if s.width == 0 || !system::on_screen(p.x + s.width as i32 / 2, p.y + 10) || engine.config().window == now {
+        return false;
+    }
+    engine.update(|c| c.window = now);
+    true
+}
+
 fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
     ModelRc::new(VecModel::from(v))
 }
@@ -236,6 +269,9 @@ fn push_config(app: &App, engine: &Engine) {
     app.set_cooling_enabled(c.cooling.enabled);
     app.set_curve(c.cooling.preset as i32);
     app.set_pump_mode(c.cooling.pump as i32);
+    let goals = c.cooling.goals();
+    app.set_goal_liquid(goals[0]);
+    app.set_goal_gpu(goals[1]);
     app.set_autostart(system::autostart());
     app.set_updates_daily(c.updates);
     app.set_openrgb(c.openrgb);
@@ -472,7 +508,9 @@ fn wire_layout(app: &App, engine: &Arc<Engine>, zones: &Rc<VecModel<ZoneItem>>, 
         a.set_editing(-1);
         a.set_air_selected(-1);
         a.set_air_test(-1);
+        a.set_listening(-1);
         e.case.test(None);
+        e.case.listen(None);
         e.set_focus(Focus::None);
     });
     let (weak, e, z) = (app.as_weak(), engine.clone(), zones.clone());
@@ -506,6 +544,8 @@ fn to_draft(p: &Profile) -> Draft {
         trim2: p.cooling.trims[2] as f32,
         trim3: p.cooling.trims[3] as f32,
         trim4: p.cooling.trims[4] as f32,
+        goal0: p.cooling.goals()[0],
+        goal1: p.cooling.goals()[1],
     }
 }
 
@@ -517,7 +557,8 @@ fn apply_draft(p: &mut Profile, d: &Draft) {
     (e.speed, e.scale, e.angle) = (d.speed / 100.0, d.scale / 100.0, d.angle);
     (e.color1, e.color2) = (rgb(d.color1), rgb(d.color2));
     let c = &mut p.cooling;
-    (c.enabled, c.pump, c.preset) = (d.cooling, pump_mode(d.pump), (d.curve.max(0) as usize).min(cooling::CUSTOM));
+    (c.enabled, c.pump, c.preset) = (d.cooling, pump_mode(d.pump), (d.curve.max(0) as usize).min(cooling::TARGET));
+    c.goals = [d.goal0, d.goal1].map(|v| v.round() as u8);
     c.trims = [d.trim0, d.trim1, d.trim2, d.trim3, d.trim4].map(|t| (t.round() as i8).clamp(-cooling::TRIM_MAX, cooling::TRIM_MAX));
 }
 
@@ -526,6 +567,7 @@ fn wire_cooling(app: &App, engine: &Arc<Engine>, save: impl Fn() + Clone + 'stat
         let (weak, engine) = (app.as_weak(), engine.clone());
         move |change: &dyn Fn(&mut crate::cooling::CoolingConfig)| {
             engine.update(|c| change(&mut c.cooling));
+            engine.case.wake();
             push_config(&weak.unwrap(), &engine);
             save();
         }

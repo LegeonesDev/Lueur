@@ -6,6 +6,7 @@ pub mod lighting_node;
 pub mod logitech;
 pub mod msi_board;
 pub mod msi_gpu;
+pub mod nvml;
 pub mod openrgb;
 pub mod ram;
 pub mod sys;

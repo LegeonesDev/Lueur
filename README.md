@@ -57,6 +57,15 @@ Toute modification de `src/bin/lueur-ram.rs`, `src/pawn.rs`, `src/cpu.rs`, `src/
 - L'assistant annonce sa version (`OK;2`). Un assistant plus ancien reste utilisable, sans température du processeur.
 - Processeur : `src/cpu.rs` lit une seule adresse (0x59800) et n'écrit rien.
 
+## Cible, calibrage et suivi
+
+- Mode « Cible » (`cooling::TARGET`, `src/target.rs`) : une boucle par température, liquide -> radiateur, carte graphique -> boîtier. Jamais plus fort que « Performance » à la même température ; au-delà de la cible, `CoolingConfig::case_goal` reprend la main.
+- Le radiateur reçoit une courbe plate jusqu'à la cible + 2 °C, puis une montée jusqu'au maximum (`cooling::held`) : si Lueur s'arrête, le H115i refroidit quand même.
+- Calibrage (`src/calibrate.rs`) : tous les ventilateurs de 100 à 30 %, deux minutes environ. Refusé pendant un jeu ou si le PC chauffe. Résultat dans `airflow.speeds` ; un ventilateur qui cale reçoit un minimum plus haut.
+- `airflow.avoid` : plage bruyante choisie à l'oreille, sautée vers le haut. Prises SYS_FAN seulement, car la courbe du radiateur est exécutée par le H115i.
+- Suivi (`src/care.rs`, `suivi.json`) : écarts processeur - liquide, carte graphique - liquide, et liquide - carte graphique au repos. On ne compare que des minutes stables et semblables (charge, watts, pompe, ventilation). Référence : les deux premières semaines, puis les deux dernières. Seuils : 5, 6 et 3 °C, choisis sans recul, à revoir avec de vraies mesures.
+- La consommation de la carte graphique vient de NVML (`src/devices/nvml.rs`).
+
 ## Automatismes
 
 - `src/auto.rs` : profil activé quand un jeu (reconnu par Windows, par son dossier ou par la liste de l'utilisateur) ou un logiciel de `auto.rules` passe au premier plan, jusqu'à sa fermeture. Le dernier lancé décide.

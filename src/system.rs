@@ -173,6 +173,11 @@ pub fn style_popup(title: &str) {
 }
 
 /// Zone utile (sans la barre des tâches) de l'écran qui contient ce point.
+/// Ce point est sur un écran branché.
+pub fn on_screen(x: i32, y: i32) -> bool {
+    !unsafe { MonitorFromPoint(Point(x, y), 0) }.is_null()
+}
+
 pub fn work_area(x: i32, y: i32) -> [i32; 4] {
     let mut info = MonitorInfo { size: std::mem::size_of::<MonitorInfo>() as u32, monitor: [0; 4], work: [0, 0, 1920, 1040], flags: 0 };
     unsafe { GetMonitorInfoW(MonitorFromPoint(Point(x, y), 2), &mut info) };
@@ -461,4 +466,21 @@ mod tests {
         assert!(idle_time().as_secs() < 60 * 60 * 24 * 50);
         println!("verrouillé {} plein écran {} jeux {}", locked(), fullscreen(), known_games().len());
     }
+}
+
+#[link(name = "kernel32")]
+extern "system" {
+    fn GetSystemTimes(idle: *mut u64, kernel: *mut u64, user: *mut u64) -> i32;
+}
+
+/// Charge du processeur en % depuis l'appel précédent. `last` : temps au repos et total.
+pub fn cpu_load(last: &mut (u64, u64)) -> Option<f32> {
+    let (mut idle, mut kernel, mut user) = (0, 0, 0);
+    if unsafe { GetSystemTimes(&mut idle, &mut kernel, &mut user) } == 0 {
+        return None;
+    }
+    // le temps « noyau » de Windows contient déjà le repos
+    let before = std::mem::replace(last, (idle, kernel + user));
+    let all = last.1.checked_sub(before.1).filter(|t| *t > 0 && before.1 > 0)?;
+    Some((100.0 * (1.0 - last.0.saturating_sub(before.0) as f32 / all as f32)).clamp(0.0, 100.0))
 }

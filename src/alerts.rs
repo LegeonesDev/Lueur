@@ -1,10 +1,12 @@
 //! Notifications Windows : panne de refroidissement, batterie de la souris.
 
 use crate::airflow::Source;
+use crate::care::{Reading, What};
 use crate::cooling::CoolingStatus;
+use crate::devices::nvml::Power;
 use crate::engine::Engine;
 use crate::fan_link::{Readings, HEADERS};
-use crate::{journal, tray};
+use crate::{history, journal, system, tray};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::atomic::Ordering::Relaxed;
@@ -143,6 +145,44 @@ fn fan_names(engine: &Engine) -> [String; FANS] {
     })
 }
 
+/// Nom d'une ligne du calibrage : radiateur, puis SYS_FAN1 à 4.
+pub fn row_name(engine: &Engine, i: usize) -> String {
+    if i == 0 { "Radiateur".into() } else { fan_names(engine)[i + 1].clone() }
+}
+
+/// Alimente le suivi de l'encrassement et annonce une vraie hausse.
+fn care(engine: &Engine, watts: Option<f32>, load: Option<f32>, headers: Option<Readings>, tell: bool) {
+    let (cfg, s, now) = (engine.config(), engine.sensors(), history::now());
+    let radiator = s.cooling.map(|c| (((c.fans[0].0 as u32 + c.fans[1].0 as u32) / 2) as u16, c.fans[0].1));
+    let playing = engine.game().is_some();
+    let reading = Reading {
+        playing,
+        liquid: s.cooling.map(|c| c.liquid),
+        cpu: s.cpu,
+        gpu: s.gpu,
+        load,
+        watts,
+        pump: if cfg.cooling.enabled { cfg.cooling.pump as u8 } else { 3 },
+        fans: std::array::from_fn(|i| if i == 0 { radiator } else { headers.map(|h| h[i - 1]) }),
+    };
+    let (hot, slow) = engine.care(|c| {
+        let hot = c.add(now, &reading, &cfg.airflow.speeds);
+        c.save_due(now);
+        (hot, if playing { None } else { c.slow_news() })
+    });
+    let hot = hot.into_iter().map(|(w, up)| {
+        let who = if w == What::Radiator { "Le liquide" } else if w == What::Card { "La carte graphique" } else { "Le processeur" };
+        (format!("{who} chauffe plus qu'avant"), format!("{up:.0} °C de plus à effort égal. {}", w.advice()))
+    });
+    let slow = slow.map(|(i, p)| ("Un ventilateur ralentit".into(), format!("{} tourne {:.0} % moins vite qu'au calibrage. Dépoussière-le ; s'il gratte, il s'use.", row_name(engine, i), (1.0 - p) * 100.0)));
+    for (title, text) in hot.chain(slow) {
+        journal::log(&format!("suivi : {title}. {text}"));
+        if tell {
+            tray::notify(&title, &text, false);
+        }
+    }
+}
+
 /// Ce que mesurent le H115i et la carte mère ; rien pendant le repérage d'une prise.
 fn read_fans(cooling: Option<CoolingStatus>, headers: Option<Readings>) -> Fans {
     std::array::from_fn(|i| match i {
@@ -163,16 +203,18 @@ pub fn sample(engine: &Engine) {
 pub fn run(engine: &Engine, changed: impl Fn()) {
     let mut watch = Watch { turning: engine.config().alerts.turning, ..Default::default() };
     let (mut tested, mut tip) = (None::<Instant>, String::new());
+    let (power, mut times) = (Power::open(), (0, 0));
     while !engine.quitting() {
         std::thread::sleep(PERIOD);
         let (cfg, sensors, case) = (engine.config().alerts, engine.sensors(), engine.case.state());
-        if case.test.is_some() {
+        if case.test.is_some() || case.sweep.is_some() || case.listen.is_some() {
             tested = Some(Instant::now());
         }
         // le temps qu'un ventilateur arrêté exprès reparte
         let quiet = tested.is_some_and(|t| t.elapsed() < Duration::from_secs(30));
         let headers = Some(case.headers).filter(|_| case.online && !quiet);
         let (new, mut ongoing) = watch.check(Instant::now(), sensors.cooling, &read_fans(sensors.cooling, headers));
+        care(engine, power.as_ref().and_then(Power::watts), system::cpu_load(&mut times), headers, cfg.cooling);
         let names = fan_names(engine);
         if cfg.cooling {
             for t in &new {

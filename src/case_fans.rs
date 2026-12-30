@@ -1,10 +1,14 @@
 //! Côté Lueur du pilotage des ventilateurs de la carte mère. L'assistant ne
 //! tourne que si on pilote, si on teste une prise ou si la page est affichée.
 
+use crate::calibrate::{skip, Sweep, FANS};
+use crate::config::Config;
 use crate::cooling::trimmed;
 use crate::devices::sys::{self, Pipe};
-use crate::engine::Engine;
+use crate::engine::{Engine, Sensors};
 use crate::fan_link::*;
+use crate::target::Target;
+use crate::tray;
 use anyhow::{bail, Result};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Condvar, Mutex, MutexGuard};
@@ -15,6 +19,10 @@ const PERIOD: Duration = Duration::from_secs(1);
 pub const TEST_TIME: Duration = Duration::from_secs(12);
 /// On n'arrête pas un ventilateur si le PC chauffe.
 const TEST_MAX: (f32, f32) = (70.0, 42.0);
+/// Une écoute oubliée s'arrête seule.
+const LISTEN: Duration = Duration::from_secs(60);
+/// Écart à partir duquel le H115i reçoit une nouvelle puissance.
+const HOLD_STEP: f32 = 2.0;
 
 #[derive(Clone, Default)]
 pub struct State {
@@ -25,6 +33,13 @@ pub struct State {
     pub headers: Readings,
     /// Prise à l'arrêt, et jusqu'à quand.
     pub test: Option<(usize, Instant)>,
+    /// Calibrage en cours, et ce qu'il faut en dire.
+    pub sweep: Option<Sweep>,
+    pub sweep_text: String,
+    /// Prise écoutée à une puissance fixe, et jusqu'à quand.
+    pub listen: Option<(usize, u8, Instant)>,
+    /// Mode « Cible ».
+    pub target: Target,
 }
 
 #[derive(Default)]
@@ -61,7 +76,87 @@ impl CaseFans {
     }
 
     pub fn needed(&self, control: bool) -> bool {
-        control || self.watched.load(Relaxed) || self.lock().test.is_some()
+        let busy = |s: MutexGuard<State>| s.test.is_some() || s.sweep.is_some() || s.listen.is_some();
+        control || self.watched.load(Relaxed) || busy(self.lock())
+    }
+
+    /// Lance ou arrête le calibrage.
+    pub fn calibrate(&self, on: bool) {
+        let mut st = self.lock();
+        (st.test, st.listen) = (None, None);
+        if on {
+            (st.sweep, st.sweep_text) = (Some(Sweep::new(Instant::now())), String::new());
+        } else if st.sweep.take().is_some() {
+            st.sweep_text = "Calibrage arrêté, rien n'a changé.".into();
+        }
+        drop(st);
+        self.wake();
+    }
+
+    /// Fait tourner une prise à cette puissance ; `None` = retour à la normale.
+    pub fn listen(&self, at: Option<(usize, u8)>) {
+        let at = at.filter(|(h, _)| *h < HEADERS.len());
+        self.lock().listen = at.map(|(h, d)| (h, d.clamp(MIN_DUTY, 100), Instant::now() + LISTEN));
+        self.wake();
+    }
+
+    /// Avance le calibrage, ou l'interrompt si le PC travaille.
+    fn sweep(&self, engine: &Engine, cfg: &Config, s: &Sensors, hot: bool) {
+        let mut st = self.lock();
+        let Some(mut sweep) = st.sweep.take() else { return };
+        let radiator = s.cooling.filter(|_| cfg.cooling.enabled);
+        let stop = if engine.game().is_some() {
+            "un jeu est ouvert"
+        } else if hot && s.gpu.is_some() && s.cooling.is_some() {
+            "le PC chauffe, réessaie quand il sera au repos"
+        } else if s.gpu.is_none() || s.cooling.is_none() {
+            if sweep.wait(Instant::now()) {
+                st.sweep = Some(sweep);
+                return;
+            }
+            "il manque la température du liquide ou de la carte graphique"
+        } else {
+            ""
+        };
+        if !stop.is_empty() {
+            st.sweep_text = format!("Calibrage interrompu : {stop}.");
+            return;
+        }
+        // les mesures ne comptent qu'une fois l'assistant connecté
+        if !st.online {
+            st.sweep = Some(Sweep::new(Instant::now()));
+            return;
+        }
+        let mean = radiator.map_or(0, |c| ((c.fans[0].0 as u32 + c.fans[1].0 as u32) / 2) as u16);
+        let rpm: [u16; FANS] = std::array::from_fn(|i| if i == 0 { mean } else { st.headers[i - 1].0 });
+        let Some(found) = sweep.tick(Instant::now(), rpm) else {
+            st.sweep = Some(sweep);
+            return;
+        };
+        st.sweep_text = "Calibrage terminé.".into();
+        drop(st);
+        engine.update(|c| {
+            for (i, (old, new)) in c.airflow.speeds.iter_mut().zip(found).enumerate() {
+                if i > 0 || radiator.is_some() {
+                    *old = Some(new);
+                }
+            }
+        });
+        engine.care(|c| c.recalibrated());
+        tray::changed();
+    }
+
+    /// Puissance imposée au radiateur : calibrage, sinon mode « Cible ».
+    fn hold(&self, engine: &Engine, cfg: &Config, sent: &mut Option<f32>) {
+        let st = self.lock();
+        let sweeping = st.sweep.as_ref().map(|s| s.duty() as f32);
+        let wanted = sweeping.or(st.target.liquid.map(|l| l.duty)).filter(|_| cfg.cooling.enabled);
+        drop(st);
+        let same = matches!((*sent, wanted), (Some(a), Some(b)) if (a - b).abs() < HOLD_STEP) || (sent.is_none() && wanted.is_none());
+        if !same {
+            *sent = wanted;
+            engine.set_hold(wanted.map(|d| d.round() as u8));
+        }
     }
 
     pub fn run(&self, engine: &Engine) {
@@ -69,6 +164,7 @@ impl CaseFans {
         let (mut used, mut retry) = (Instant::now(), Instant::now());
         let mut duty = [None; HEADERS.len()];
         let mut cpu: Option<f32> = None;
+        let (mut target, mut stepped, mut held) = (Target::default(), Instant::now(), None);
         while !engine.quitting() {
             let cfg = engine.config();
             let s = engine.sensors();
@@ -80,11 +176,27 @@ impl CaseFans {
                 if st.test.is_some_and(|t| Instant::now() >= t.1 || refused) {
                     st.test = None;
                 }
+                if st.listen.is_some_and(|l| Instant::now() >= l.2 || refused) {
+                    st.listen = None;
+                }
+                if cfg.cooling.targeted() {
+                    let radiator = s.cooling.map_or(40.0, |c| c.fans[0].1 as f32);
+                    let case = duty.iter().flatten().copied().fold(MIN_DUTY as f32, f32::max);
+                    target.step(&cfg.cooling, s.cooling.map(|c| c.liquid), s.gpu, (radiator, case), stepped.elapsed().as_secs_f32());
+                } else {
+                    target = Target::default();
+                }
+                stepped = Instant::now();
+                st.target = target;
             }
+            self.sweep(engine, &cfg, &s, hot);
+            self.hold(engine, &cfg, &mut held);
             if self.needed(cfg.airflow.control) {
                 used = Instant::now();
             } else if used.elapsed() > Duration::from_secs(20) && link.take().is_some() {
-                *self.lock() = State::default();
+                let mut st = self.lock();
+                *st = State { target: st.target, sweep_text: std::mem::take(&mut st.sweep_text), ..State::default() };
+                drop(st);
                 cpu = None;
                 engine.set_cpu(None);
             }
@@ -95,12 +207,27 @@ impl CaseFans {
                 }
             }
             if let Some((l, with_cpu)) = &link {
-                let target = match (s.gpu, s.cooling) {
-                    (Some(gpu), Some(c)) if cfg.airflow.control => Some(cfg.cooling.case_duty(gpu, c.liquid, cpu)),
+                let wanted = match (s.gpu, s.cooling) {
+                    (Some(gpu), Some(c)) if cfg.airflow.control => Some(match target.card {
+                        Some(l) => cfg.cooling.case_goal(l.duty, gpu, c.liquid, cpu),
+                        None => cfg.cooling.case_duty(gpu, c.liquid, cpu),
+                    }),
                     _ => None, // sans capteur, le BIOS décide
                 };
                 let mut st = self.lock();
-                let mut order: Order = std::array::from_fn(|i| ramp(&mut duty[i], target.map(|t| trimmed(t, cfg.cooling.trims[i + 1])), st.headers[i].1));
+                let mut order: Order = std::array::from_fn(|i| {
+                    let goal = wanted.map(|t| trimmed(t, cfg.cooling.trims[i + 1]));
+                    match ramp(&mut duty[i], goal, st.headers[i].1) {
+                        BIOS => BIOS,
+                        d => skip(d.max(cfg.airflow.speeds[i + 1].map_or(MIN_DUTY, |s| s.floor())), cfg.airflow.avoid[i]),
+                    }
+                });
+                if let Some(sweep) = &st.sweep {
+                    order = [sweep.duty(); HEADERS.len()];
+                }
+                if let Some((h, d, _)) = st.listen {
+                    order[h] = d;
+                }
                 if let Some((h, _)) = st.test.filter(|_| !hot) {
                     order[h] = STOP;
                 }
@@ -130,7 +257,9 @@ impl CaseFans {
     }
 
     fn failed(&self, e: &anyhow::Error, retry: &mut Instant) {
-        *self.lock() = State { message: format!("{e:#}"), ..State::default() };
+        let mut st = self.lock();
+        let sweep_text = if st.sweep.is_some() { "Calibrage interrompu : prises de la carte mère indisponibles.".into() } else { std::mem::take(&mut st.sweep_text) };
+        *st = State { message: format!("{e:#}"), sweep_text, target: st.target, ..State::default() };
         *retry = Instant::now() + Duration::from_secs(15);
     }
 }

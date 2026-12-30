@@ -1,12 +1,14 @@
 //! Un thread calcule les images, un thread par appareil les envoie.
 //! Un appareil lent ou débranché ne ralentit donc jamais les autres.
 
+use crate::care::Care;
 use crate::case_fans::CaseFans;
 use crate::config::Config;
-use crate::cooling::CoolingStatus;
+use crate::cooling::{CoolingConfig, CoolingStatus};
 use crate::devices::{msi_gpu::NvGpu, openrgb, Driver, RgbDevice, Zone, DRIVERS};
 use crate::effects::{self, Clock, Kind, Point};
 use crate::history::{self, Cell, History};
+use crate::journal;
 use crate::types::Rgb;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -80,6 +82,10 @@ pub struct Engine {
     /// Ventilateurs branchés sur la carte mère.
     pub case: CaseFans,
     history: Mutex<History>,
+    /// Suivi de l'encrassement.
+    care: Mutex<Care>,
+    /// Puissance imposée au radiateur pour l'instant.
+    hold: Mutex<Option<u8>>,
     /// Pannes en cours, en clair.
     troubles: Mutex<Vec<String>>,
     blink: Mutex<Option<Instant>>,
@@ -109,6 +115,8 @@ impl Engine {
             sensors: Mutex::default(),
             case: CaseFans::default(),
             history: Mutex::new(History::load()),
+            care: Mutex::new(Care::load()),
+            hold: Mutex::default(),
             troubles: Mutex::default(),
             blink: Mutex::default(),
             away: AtomicBool::new(false),
@@ -171,6 +179,20 @@ impl Engine {
         self.refresh();
     }
 
+    /// Réglages de refroidissement, avec la puissance imposée du moment.
+    fn cooling(&self) -> CoolingConfig {
+        CoolingConfig { hold: *self.hold.lock().unwrap_or_else(|e| e.into_inner()), ..self.config().cooling }
+    }
+
+    pub fn set_hold(&self, duty: Option<u8>) {
+        *self.hold.lock().unwrap_or_else(|e| e.into_inner()) = duty;
+        self.cooling_rev.fetch_add(1, Relaxed);
+    }
+
+    pub fn care<T>(&self, f: impl FnOnce(&mut Care) -> T) -> T {
+        f(&mut self.care.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+
     pub fn sensors(&self) -> Sensors {
         *self.sensors.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -218,6 +240,7 @@ impl Engine {
     pub fn save_history(&self) {
         let text = self.history.lock().unwrap_or_else(|e| e.into_inner()).text();
         text.iter().for_each(|t| history::write(t));
+        self.care(|c| c.save());
     }
 
     pub fn troubles(&self) -> Vec<String> {
@@ -394,6 +417,10 @@ impl Engine {
                     let began = Instant::now();
                     let end = self.drive(slot, dev.as_mut());
                     if self.quit.load(Relaxed) {
+                        // un calibrage coupé net ne doit pas laisser le radiateur à sa puissance
+                        if slot.driver.id == "hydro" && self.case.state().sweep.is_some() {
+                            let _ = dev.cooling(&self.config().cooling, true);
+                        }
                         dev.release();
                         return;
                     }
@@ -401,6 +428,9 @@ impl Engine {
                         failures = 0;
                     }
                     if let Err(e) = end {
+                        if failures == 0 {
+                            journal::log(&format!("{} : {e:#}", slot.driver.name));
+                        }
                         self.set_status(slot, false, format!("{e:#}"), None);
                     }
                 }
@@ -437,7 +467,7 @@ impl Engine {
             if is_hydro && cooled_at.is_none_or(|t| t.elapsed() >= COOLING_PERIOD) {
                 let rev = self.cooling_rev.load(Relaxed);
                 let apply = rev != applied_rev || applied_at.elapsed() > COOLING_REAPPLY;
-                let status = dev.cooling(&self.config().cooling, apply)?;
+                let status = dev.cooling(&self.cooling(), apply)?;
                 if apply {
                     (applied_rev, applied_at) = (rev, Instant::now());
                 }
@@ -493,7 +523,7 @@ impl Engine {
             if slot.driver.id == "hydro" {
                 let rev = self.cooling_rev.load(Relaxed);
                 let apply = rev != rev_done || at.elapsed() > COOLING_REAPPLY;
-                let status = dev.cooling(&self.config().cooling, apply)?;
+                let status = dev.cooling(&self.cooling(), apply)?;
                 if apply {
                     (rev_done, at) = (rev, Instant::now());
                 }

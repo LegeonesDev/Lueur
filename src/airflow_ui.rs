@@ -99,7 +99,7 @@ pub fn push(app: &App, engine: &Engine) {
             plug: label(source).into(),
             speed: speed.map_or("–".into(), |(rpm, duty)| format!("{rpm} tr/min · {duty} %")).into(),
             trim: cooling.trims[i] as f32,
-            driven: if i == 0 { cooling.enabled } else { cfg.control },
+            driven: if i == 0 { cooling.enabled && !cooling.targeted() } else { cfg.control },
         }
     });
     let rows: Vec<CoolItem> = rows.collect();

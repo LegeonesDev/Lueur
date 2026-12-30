@@ -1,7 +1,7 @@
 use crate::airflow::Airflow;
 use crate::alerts::AlertConfig;
 use crate::auto::{AutoConfig, Before};
-use crate::cooling::{self, CoolingConfig, PumpMode};
+use crate::cooling::{CoolingConfig, PumpMode};
 use crate::devices::Driver;
 use crate::effects::{self, EffectConfig, Kind};
 use crate::hotkeys::Hotkey;
@@ -62,7 +62,7 @@ impl Profile {
             PumpMode::Balanced => "équilibrée",
             PumpMode::Extreme => "maximale",
         };
-        format!("{light}  ·  Ventilateurs : {}  ·  Pompe : {pump}", cooling::preset_name(self.cooling.preset))
+        format!("{light}  ·  Ventilateurs : {}  ·  Pompe : {pump}", self.cooling.name())
     }
 }
 
@@ -96,6 +96,8 @@ pub struct Config {
     /// Signaler leurs modèles, et ceux qui le sont déjà.
     pub share: bool,
     pub shared: BTreeSet<String>,
+    /// Place de la fenêtre à l'écran : x, y, largeur, hauteur.
+    pub window: Option<[i32; 4]>,
 }
 
 impl Default for Config {
@@ -118,6 +120,7 @@ impl Default for Config {
             openrgb: false,
             share: false,
             shared: BTreeSet::new(),
+            window: None,
             cooling: CoolingConfig::default(),
         }
     }

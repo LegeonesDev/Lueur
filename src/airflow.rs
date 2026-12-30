@@ -5,6 +5,8 @@
 //! grilles arrière. Le champ de vitesse vient d'un écoulement potentiel en 2D :
 //! une bonne idée du trajet de l'air, pas une simulation thermique.
 
+use crate::calibrate::{self, Speeds};
+use crate::fan_link::HEADERS;
 use serde::{Deserialize, Serialize};
 
 /// Taille du dessin, en unités ; le boîtier y est en retrait pour montrer l'extérieur.
@@ -58,6 +60,10 @@ pub struct CaseFan {
 pub struct Airflow {
     /// Lueur pilote les prises SYS_FAN à la place du BIOS.
     pub control: bool,
+    /// Calibrage : radiateur, puis SYS_FAN1 à 4.
+    pub speeds: [Option<Speeds>; calibrate::FANS],
+    /// Plage bruyante à éviter sur chaque prise SYS_FAN, en %.
+    pub avoid: [Option<(u8, u8)>; HEADERS.len()],
     /// Ancien emplacement des écarts, déplacés dans chaque profil (`CoolingConfig::trims`).
     #[serde(skip_serializing)]
     pub trims: Option<[i8; 5]>,
@@ -70,6 +76,8 @@ impl Default for Airflow {
         let q = Source::Unknown;
         Self {
             control: false,
+            speeds: [None; calibrate::FANS],
+            avoid: [None; HEADERS.len()],
             trims: None,
             fans: vec![
                 fan("Avant 1", 1.0, 0.17, true, q),

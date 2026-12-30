@@ -2,6 +2,13 @@
 
 Chaque version publiée a sa section : `scripts/publier.ps1` en tire les notes affichées dans Lueur et sur le site.
 
+## 0.5.0
+
+- Mode Cible : tu choisis la température du liquide et de la carte graphique, Lueur cherche la vitesse la plus basse qui la tient.
+- Calibrage des ventilateurs : vitesse réelle de chacun, et plages bruyantes à éviter.
+- Suivi de l'encrassement : Lueur prévient si le PC chauffe plus qu'avant à effort égal, ou si un ventilateur ralentit.
+- La fenêtre se rouvre là où tu l'as laissée, sur le bon écran.
+
 ## 0.4.0
 
 - Alertes Windows si la pompe ou un ventilateur s'arrête, si le liquide chauffe trop ou si le H115i ne répond plus.
