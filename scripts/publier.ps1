@@ -102,7 +102,8 @@ git push -q origin HEAD "v$version"
 Assert-Ok 'git push'
 Write-Host 'Déploiement du site par Coolify'
 & "$PSScriptRoot\deployer-site.ps1" -Serveur $Serveur
-if ((& $curl -q --silent --show-error --fail "$Site/en.html" | Out-String) -notlike "*Lueur-Setup-$version.exe*") { throw "la page ne propose pas la version $version" }
+# le site se coupe quelques secondes pendant le déploiement
+if ((& $curl -q --silent --show-error --fail --retry 20 --retry-delay 3 --retry-all-errors "$Site/en.html" | Out-String) -notlike "*Lueur-Setup-$version.exe*") { throw "la page ne propose pas la version $version" }
 # les mêmes fichiers sur GitHub ; un raté ici n'empêche pas les mises à jour, qui viennent du site
 $texte = "$sortie\notes.md"
 [IO.File]::WriteAllText($texte, ((@($notesEn) + '' + '## En français' + '' + $notes | ForEach-Object { if ($_ -and $_ -notlike '## *') { "- $_" } else { $_ } }) -join "`n"), $utf8)

@@ -30,9 +30,9 @@ Compression=lzma2/max
 SolidCompression=yes
 ; clair ou sombre, comme Windows
 WizardStyle=modern dynamic
-WizardSmallImageFile=..\site\icone.png
+WizardSmallImageFile=..\site\public\icone.png
 WizardImageFile=bandeau.png
-WizardSmallImageFileDynamicDark=..\site\icone.png
+WizardSmallImageFileDynamicDark=..\site\public\icone.png
 WizardImageFileDynamicDark=bandeau.png
 ; Lueur est fermé proprement plus bas, pour rendre les ventilateurs au BIOS
 CloseApplications=no
