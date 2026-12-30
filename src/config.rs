@@ -2,7 +2,7 @@ use crate::airflow::Airflow;
 use crate::alerts::AlertConfig;
 use crate::auto::{AutoConfig, Before};
 use crate::cooling::{CoolingConfig, PumpMode};
-use crate::devices::Driver;
+use crate::devices::{lamparray, Driver};
 use crate::effects::{self, EffectConfig, Kind};
 use crate::hotkeys::Hotkey;
 use crate::lang::{percent, pick, Lang};
@@ -38,6 +38,9 @@ pub struct Profile {
     pub cooling: CoolingConfig,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hotkey: Option<Hotkey>,
+    /// Sensibilité de la souris tant que ce profil est le dernier choisi.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dpi: Option<u16>,
 }
 
 impl Profile {
@@ -45,8 +48,8 @@ impl Profile {
         let effect = EffectConfig { kind: Kind::Rainbow, ..Default::default() };
         let cooling = |pump, preset| CoolingConfig { pump, preset, ..Default::default() };
         vec![
-            Self { name: "Gaming".into(), lights_on: true, brightness: 0.5, effect: effect.clone(), cooling: cooling(PumpMode::Extreme, 2), hotkey: None },
-            Self { name: "Full black".into(), lights_on: false, brightness: 0.5, effect, cooling: cooling(PumpMode::Quiet, 0), hotkey: None },
+            Self { name: "Gaming".into(), lights_on: true, brightness: 0.5, effect: effect.clone(), cooling: cooling(PumpMode::Extreme, 2), hotkey: None, dpi: None },
+            Self { name: "Full black".into(), lights_on: false, brightness: 0.5, effect, cooling: cooling(PumpMode::Quiet, 0), hotkey: None, dpi: None },
         ]
     }
 
@@ -132,7 +135,15 @@ impl Default for Config {
 
 impl Config {
     pub fn device(&self, id: &str) -> DeviceConfig {
-        self.devices.get(id).cloned().unwrap_or_default()
+        self.devices.get(id).cloned().unwrap_or_else(|| Self::fresh(id))
+    }
+
+    fn fresh(id: &str) -> DeviceConfig {
+        DeviceConfig { enabled: id != lamparray::ID, ..Default::default() }
+    }
+
+    pub fn device_mut(&mut self, id: &str) -> &mut DeviceConfig {
+        self.devices.entry(id.into()).or_insert_with(|| Self::fresh(id))
     }
 
     pub fn gain(&self, driver: &Driver) -> [f32; 3] {
@@ -155,9 +166,14 @@ impl Config {
         self.lights_on == p.lights_on && self.cooling == p.cooling && same_light
     }
 
+    /// DPI voulu pour la souris ; `None` = celui de l'utilisateur.
+    pub fn dpi(&self) -> Option<u16> {
+        self.profiles.iter().find(|p| p.name == self.last)?.dpi
+    }
+
     /// Les réglages en cours, sous forme de profil.
     pub fn current(&self, name: &str) -> Profile {
-        Profile { name: name.into(), lights_on: self.lights_on, brightness: self.brightness, effect: self.effect.clone(), cooling: self.cooling.clone(), hotkey: None }
+        Profile { name: name.into(), lights_on: self.lights_on, brightness: self.brightness, effect: self.effect.clone(), cooling: self.cooling.clone(), hotkey: None, dpi: None }
     }
 
     /// Le dernier profil activé, si les réglages en cours s'en sont écartés.
@@ -236,7 +252,7 @@ impl Config {
     pub fn save_profile(&mut self, name: &str) {
         let p = self.current(name);
         match self.profiles.iter_mut().find(|x| x.name == name) {
-            Some(old) => *old = Profile { hotkey: old.hotkey, ..p },
+            Some(old) => *old = Profile { hotkey: old.hotkey, dpi: old.dpi, ..p },
             None => self.profiles.push(p),
         }
         self.last = name.into();
@@ -403,6 +419,27 @@ mod tests {
         c.profiles[0].hotkey = Some(Hotkey { mods: 2, vk: 0x70 });
         c.save_profile("Jeux");
         assert!(c.modified().is_none() && c.profiles[0].hotkey.is_some());
+    }
+
+    #[test]
+    fn mouse_speed_follows_the_profile() {
+        let mut c = Config::default();
+        c.profiles[0].dpi = Some(800);
+        assert_eq!(c.dpi(), None);
+        c.follow_program(Some("Gaming"));
+        assert_eq!(c.dpi(), Some(800));
+        c.save_profile("Gaming");
+        assert_eq!(c.dpi(), Some(800), "enregistrer par-dessus garde le DPI");
+        c.follow_program(None);
+        assert_eq!(c.dpi(), None, "rendu à la fin du jeu");
+    }
+
+    #[test]
+    fn dynamic_lighting_waits_for_the_user() {
+        let mut c = Config::default();
+        assert!(!c.device(lamparray::ID).enabled && c.device("mouse").enabled);
+        c.device_mut(lamparray::ID).brightness = 0.5;
+        assert!(!c.device(lamparray::ID).enabled, "changer la luminosité ne l'active pas");
     }
 
     #[test]

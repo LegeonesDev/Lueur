@@ -92,6 +92,12 @@ Pour couvrir un modèle signalé :
 3. Ajouter ses identifiants dans `openrgb::native` : la passerelle le laisse alors au nouveau pilote.
 4. Le faire essayer à quelqu'un qui a l'appareil, puis publier.
 
+## Éclairage dynamique et DPI
+
+- `devices/lamparray.rs` suit la norme HID LampArray (page 0x59) : il lit le descripteur de l'appareil, donc les numéros et tailles de rapports peuvent varier d'une marque à l'autre. Les tests utilisent un vrai descripteur, mais aucun vrai appareil n'a encore été essayé : désactivé au départ. L'appareil virtuel de G HUB (046D:4099) est ignoré, car il double la souris.
+- `Profile::dpi` suit le dernier profil choisi (`Config::dpi`). La souris le reçoit par HID++ 0x2201, sans toucher à son profil interne. Le DPI de l'utilisateur est gardé dans `souris-dpi.txt` jusqu'à ce qu'il soit rendu.
+- Les boutons de la souris ne se changent qu'en écrivant dans sa mémoire permanente : Lueur ne le fait pas.
+
 ## Langues
 
 - Le français est dans le code. L'anglais des textes de `ui/app.slint` est dans `lang/en/LC_MESSAGES/lueur.po`, celui du code Rust à côté du français : `t!("…", "…")` ou `pick("…", "…")`.

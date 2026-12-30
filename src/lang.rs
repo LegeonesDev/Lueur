@@ -85,6 +85,7 @@ const PIECES: &[(&str, &str)] = &[
     ("souris sans contrôle par LED", "mouse without per-LED control"),
     ("souris en veille ou hors de portée", "mouse asleep or out of range"),
     ("aucune LED annoncée", "no LED reported"),
+    ("DPI illisible", "unreadable DPI"),
     ("nom illisible", "unreadable name"),
     ("câble, ", "cable, "),
     ("sans fil, ", "wireless, "),
@@ -121,6 +122,11 @@ const PIECES: &[(&str, &str)] = &[
     ("réponse illisible de l'assistant RAM", "unreadable answer from the RAM helper"),
     ("assistant RAM arrêté", "RAM helper stopped"),
     ("image de mauvaise taille", "image of the wrong size"),
+    ("Éclairage dynamique de Windows (à l'essai)", "Windows Dynamic Lighting (experimental)"),
+    ("rapport d'éclairage absent", "lighting report missing"),
+    ("rapport de couleurs inattendu", "unexpected colour report"),
+    ("réponse incomplète", "incomplete answer"),
+    (" LED · ", " LEDs · "),
     ("Autres appareils, avec OpenRGB", "Other devices, through OpenRGB"),
     ("Ventilateurs Corsair QL", "Corsair QL fans"),
     // assistant et cartes mères
@@ -161,6 +167,12 @@ const PIECES: &[(&str, &str)] = &[
     ("Clavier", "Keyboard"),
     ("Souris", "Mouse"),
     ("Ventilo ", "Fan "),
+    ("Manette", "Controller"),
+    ("Périphérique", "Peripheral"),
+    ("Ambiance", "Ambient light"),
+    ("Boîtier", "Case"),
+    ("Casque", "Headset"),
+    ("Éclairage", "Lighting"),
     ("Barrette ", "Stick "),
     // calibrage
     ("Calibrage arrêté, rien n'a changé.", "Calibration stopped, nothing changed."),
@@ -249,7 +261,7 @@ mod tests {
         let mut all = String::new();
         read(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut all);
         // ceux qui se composent de deux textes du code
-        let joined = ["câble", "sans fil", "clavier"];
+        let joined = ["câble", "sans fil", "clavier", " LED · "];
         for (fr, _) in PIECES.iter().filter(|p| !joined.iter().any(|j| p.0.starts_with(j))) {
             assert!(all.contains(fr), "« {fr} » n'est plus dans le code");
         }

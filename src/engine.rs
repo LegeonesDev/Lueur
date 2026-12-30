@@ -490,6 +490,10 @@ impl Engine {
             }
             was_enabled = enabled;
 
+            if enabled && !away {
+                dev.dpi(self.config().dpi())?;
+            }
+
             // en veille, on ne réveille pas la souris pour lui redire de rester éteinte
             let every = if away && slot.driver.id == "mouse" { BATTERY_PERIOD } else { dev.refresh_interval() };
             let s = slot.state();

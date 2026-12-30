@@ -2,6 +2,7 @@
 
 pub mod hydro;
 pub mod keychron;
+pub mod lamparray;
 pub mod lighting_node;
 pub mod logitech;
 pub mod msi_board;
@@ -49,6 +50,10 @@ pub trait RgbDevice: Send {
     fn battery(&mut self) -> Option<(u8, bool)> {
         None
     }
+    /// Sensibilité de la souris ; `None` = celle de l'utilisateur. Appelé souvent.
+    fn dpi(&mut self, _want: Option<u16>) -> Result<()> {
+        Ok(())
+    }
     /// Rend la main au firmware.
     fn release(&mut self) {}
     fn cooling(&mut self, _cfg: &CoolingConfig, _apply: bool) -> Result<Option<CoolingStatus>> {
@@ -75,6 +80,7 @@ pub const DRIVERS: &[Driver] = &[
     Driver { id: "mouse", name: "Logitech G502 X PLUS", open: logitech::open, gain: NEUTRAL },
     Driver { id: "keyboard", name: "Keychron V6 Ultra 8K", open: keychron::open, gain: NEUTRAL },
     // en option (Config.openrgb) : tout ce que les pilotes ci-dessus ne couvrent pas
+    Driver { id: lamparray::ID, name: "Éclairage dynamique de Windows (à l'essai)", open: lamparray::open, gain: NEUTRAL },
     Driver { id: openrgb::ID, name: "Autres appareils, avec OpenRGB", open: openrgb::open, gain: NEUTRAL },
 ];
 

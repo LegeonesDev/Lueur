@@ -2,6 +2,11 @@
 
 Chaque version publiée a sa section : `scripts/publier.ps1` en tire les notes affichées dans Lueur et sur le site.
 
+## 0.7.0
+
+- DPI de la souris G502 X Plus par profil. Ton DPI d'origine revient quand le profil change ou quand Lueur se ferme.
+- À l'essai, désactivé au départ : les lumières des appareils compatibles avec l'éclairage dynamique de Windows, toutes marques, sans OpenRGB (Appareils).
+
 ## 0.6.0
 
 - Lueur existe en anglais. Il suit Windows, ou ton choix dans Réglages.

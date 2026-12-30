@@ -24,7 +24,7 @@ Lueur ne pilote lui-même que ces modèles exacts :
 | MSI MPG X570 Gaming Pro Carbon WiFi | lumières, ventilateurs du boîtier (SYS_FAN1 à 4) |
 | MSI RTX 3080 Gaming X Trio | lumières, température |
 | G.Skill Trident Z RGB | lumières, sur plateforme AMD, avec [PawnIO](https://pawnio.eu) |
-| Logitech G502 X Plus | lumières, batterie |
+| Logitech G502 X Plus | lumières, batterie, DPI par profil |
 | Keychron V6 Ultra 8K | lumières, en USB |
 
 Les lumières de beaucoup d'autres appareils passent par [OpenRGB](https://openrgb.org), en option dans la page Appareils.

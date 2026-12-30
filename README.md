@@ -24,8 +24,10 @@ Lueur drives only these exact models by itself:
 | MSI MPG X570 Gaming Pro Carbon WiFi | lights, case fans (SYS_FAN1 to 4) |
 | MSI RTX 3080 Gaming X Trio | lights, temperature |
 | G.Skill Trident Z RGB | lights, on AMD platforms, through [PawnIO](https://pawnio.eu) |
-| Logitech G502 X Plus | lights, battery |
+| Logitech G502 X Plus | lights, battery, DPI per profile |
 | Keychron V6 Ultra 8K | lights, over USB |
+
+Devices that support Windows Dynamic Lighting (HID LampArray) can be turned on in the Devices page. This is experimental: it follows the standard but has not been tried on real hardware yet, so reports are welcome.
 
 Lights of many other devices work through [OpenRGB](https://openrgb.org), as an option in the Devices page.
 

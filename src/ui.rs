@@ -3,7 +3,7 @@
 use crate::config::Profile;
 use crate::cooling::{self, PumpMode};
 use crate::effects::{self, Kind};
-use crate::devices::openrgb;
+use crate::devices::{lamparray, logitech::round_dpi, openrgb};
 use crate::engine::{zone_hidden, zone_name, zone_rect, Engine, Focus, CANVAS};
 use crate::types::Rgb;
 use crate::lang::{self, decimal, percent, pick, Lang};
@@ -331,15 +331,18 @@ fn push_status(app: &App, engine: &Engine, zones: &VecModel<ZoneItem>, devices: 
     push_status_text(app, engine);
 
     let (mut list, mut hidden) = (Vec::new(), Vec::new());
-    for (i, slot) in engine.slots.iter().enumerate() {
-        if slot.driver.id == openrgb::ID && !cfg.openrgb {
-            // en option : sa ligne n'apparaît que si elle est activée
-            if devices.row_count() > i {
-                devices.remove(i);
-            }
+    let mut rows = Vec::new();
+    for slot in &engine.slots {
+        let st = slot.state();
+        // en option, ou sans appareil : la ligne n'apparaît que si elle sert
+        let unused = match slot.driver.id {
+            openrgb::ID => !cfg.openrgb,
+            lamparray::ID => !st.online && st.zones.is_empty(),
+            _ => false,
+        };
+        if unused {
             continue;
         }
-        let st = slot.state();
         let dc = cfg.device(slot.driver.id);
         let item = DeviceItem {
             id: slot.driver.id.into(),
@@ -353,11 +356,7 @@ fn push_status(app: &App, engine: &Engine, zones: &VecModel<ZoneItem>, devices: 
             enabled: dc.enabled,
             brightness: dc.brightness * 100.0,
         };
-        if devices.row_count() <= i {
-            devices.push(item);
-        } else if devices.row_data(i).as_ref() != Some(&item) {
-            devices.set_row_data(i, item);
-        }
+        rows.push(item);
         for z in st.zones.iter() {
             let [x, y, w, h] = zone_rect(&cfg, slot.driver.id, z);
             let item = ZoneItem { key: format!("{}/{}", slot.driver.id, z.id).into(), name: zone_name(&cfg, slot.driver.id, z).into(), x, y, w, h };
@@ -366,6 +365,16 @@ fn push_status(app: &App, engine: &Engine, zones: &VecModel<ZoneItem>, devices: 
             } else {
                 list.push((z.default_rect[2] * z.default_rect[3], item));
             }
+        }
+    }
+    while devices.row_count() > rows.len() {
+        devices.remove(rows.len());
+    }
+    for (i, item) in rows.into_iter().enumerate() {
+        if i >= devices.row_count() {
+            devices.push(item);
+        } else if devices.row_data(i).as_ref() != Some(&item) {
+            devices.set_row_data(i, item);
         }
     }
     // les plus petits devant, pour rester attrapables
@@ -378,6 +387,7 @@ fn push_status(app: &App, engine: &Engine, zones: &VecModel<ZoneItem>, devices: 
     if !app.get_hidden_zones().iter().eq(hidden.iter().cloned()) {
         app.set_hidden_zones(ModelRc::new(VecModel::from(hidden)));
     }
+    app.set_has_mouse(engine.slots.iter().any(|s| s.driver.id == "mouse" && !s.state().zones.is_empty()));
     push_profiles(app, engine);
     update::push(app);
     if app.get_page() == DEVICES_PAGE {
@@ -560,6 +570,7 @@ fn to_draft(p: &Profile) -> Draft {
         trim4: p.cooling.trims[4] as f32,
         goal0: p.cooling.goals()[0],
         goal1: p.cooling.goals()[1],
+        dpi: p.dpi.unwrap_or(0) as i32,
     }
 }
 
@@ -570,6 +581,7 @@ fn apply_draft(p: &mut Profile, d: &Draft) {
     e.kind = effects::ALL.get(d.effect as usize).unwrap_or(&effects::ALL[0]).kind;
     (e.speed, e.scale, e.angle) = (d.speed / 100.0, d.scale / 100.0, d.angle);
     (e.color1, e.color2) = (rgb(d.color1), rgb(d.color2));
+    p.dpi = u16::try_from(d.dpi).ok().filter(|v| *v > 0).map(round_dpi);
     let c = &mut p.cooling;
     (c.enabled, c.pump, c.preset) = (d.cooling, pump_mode(d.pump), (d.curve.max(0) as usize).min(cooling::TARGET));
     c.goals = [d.goal0, d.goal1].map(|v| v.round() as u8);
@@ -598,7 +610,7 @@ fn wire_cooling(app: &App, engine: &Arc<Engine>, save: impl Fn() + Clone + 'stat
 fn wire_devices(app: &App, engine: &Arc<Engine>, save: impl Fn() + Clone + 'static) {
     let (e, s) = (engine.clone(), save.clone());
     app.on_device_toggled(move |id, on| {
-        e.update(|c| c.devices.entry(id.to_string()).or_default().enabled = on);
+        e.update(|c| c.device_mut(&id).enabled = on);
         s();
     });
     let (e, s) = (engine.clone(), save.clone());
@@ -614,7 +626,7 @@ fn wire_devices(app: &App, engine: &Arc<Engine>, save: impl Fn() + Clone + 'stat
     app.on_openrgb_install(system::install_openrgb);
     let e = engine.clone();
     app.on_device_dimmed(move |id, v| {
-        e.update(|c| c.devices.entry(id.to_string()).or_default().brightness = v / 100.0);
+        e.update(|c| c.device_mut(&id).brightness = v / 100.0);
         save();
     });
 }
@@ -643,7 +655,7 @@ fn wire_calibration(app: &App, engine: &Arc<Engine>, save: impl Fn() + Clone + '
     app.on_gain_changed(move || {
         let a = weak.unwrap();
         let gain = [a.get_gain_r(), a.get_gain_g(), a.get_gain_b()].map(|v| (v / 100.0).clamp(0.05, 1.0));
-        e.update(|c| c.devices.entry(a.get_calibrating().to_string()).or_default().gain = Some(gain));
+        e.update(|c| c.device_mut(&a.get_calibrating()).gain = Some(gain));
         e.resend();
         s();
     });
@@ -651,7 +663,7 @@ fn wire_calibration(app: &App, engine: &Arc<Engine>, save: impl Fn() + Clone + '
     app.on_gain_reset(move || {
         let a = weak.unwrap();
         let id = a.get_calibrating();
-        e.update(|c| c.devices.entry(id.to_string()).or_default().gain = None);
+        e.update(|c| c.device_mut(&id).gain = None);
         e.resend();
         if let Some(slot) = e.slots.iter().find(|s| id == s.driver.id) {
             show(&a, slot.driver.gain);
@@ -706,7 +718,7 @@ fn wire_profiles(app: &App, engine: &Arc<Engine>, save: impl Fn() + Clone + 'sta
         let i = weak.unwrap().get_editing();
         e(&|c| {
             let now = c.current("");
-            c.edit_profile(i as usize, |p| *p = Profile { name: p.name.clone(), hotkey: p.hotkey, ..now });
+            c.edit_profile(i as usize, |p| *p = Profile { name: p.name.clone(), hotkey: p.hotkey, dpi: p.dpi, ..now });
         });
         weak.unwrap().invoke_profile_edited(i);
     });

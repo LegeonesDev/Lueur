@@ -6,7 +6,7 @@
 //! changent sans cesse. Les autres peuvent écrire dans la mémoire de l'appareil et l'user.
 
 use super::sys::{HELPER, HIDE_CONSOLE};
-use super::{RgbDevice, Zone};
+use super::{lamparray, RgbDevice, Zone};
 use crate::system;
 use crate::types::Rgb;
 use anyhow::{bail, ensure, Context, Result};
@@ -180,7 +180,8 @@ fn bus(location: &str) -> Option<String> {
 fn native(m: &Model, ram: bool) -> bool {
     const USB: [&str; 5] = ["1b1c:0c17", "1b1c:0c1a", "1462:7b93", "3434:0c61", "046d:c095"];
     let name = m.name.to_uppercase();
-    m.bus.as_deref().is_some_and(|b| USB.contains(&b))
+    let lamps = |b: &str| b.split_once(':').and_then(|(v, p)| Some((u16::from_str_radix(v, 16).ok()?, u16::from_str_radix(p, 16).ok()?))).is_some_and(|(v, p)| lamparray::claimed(v, p));
+    m.bus.as_deref().is_some_and(|b| USB.contains(&b) || lamps(b))
         || name.contains("G502 X PLUS")
         || name.contains("RTX 3080 GAMING X TRIO")
         || (ram && m.kind == "RAM" && ["ENE", "G.SKILL", "TRIDENT"].iter().any(|n| name.contains(n)))
@@ -342,7 +343,7 @@ impl Bridge {
 }
 
 /// Place de départ, dans la partie droite du plan : la gauche est celle du boîtier.
-fn arrange(sizes: &[(f32, f32)]) -> Vec<[f32; 4]> {
+pub fn arrange(sizes: &[(f32, f32)]) -> Vec<[f32; 4]> {
     const LEFT: f32 = 155.0;
     let (mut x, mut y, mut row) = (LEFT, 8.0, 0.0f32);
     let place = |&(w, h): &(f32, f32)| {

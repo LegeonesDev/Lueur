@@ -2,7 +2,7 @@ import { Slider, Switch, ScrollView, LineEdit, ComboBox, Palette } from "std-wid
 
 export struct EffectItem { name: string, from: color, to: color, colors: int, speed: bool, shape: bool }
 // Profil en cours de modification
-export struct Draft { lights: bool, brightness: float, effect: int, speed: float, scale: float, angle: float, color1: color, color2: color, cooling: bool, curve: int, pump: int, trim0: float, trim1: float, trim2: float, trim3: float, trim4: float, goal0: float, goal1: float }
+export struct Draft { lights: bool, brightness: float, effect: int, speed: float, scale: float, angle: float, color1: color, color2: color, cooling: bool, curve: int, pump: int, trim0: float, trim1: float, trim2: float, trim3: float, trim4: float, goal0: float, goal1: float, dpi: int }
 export struct CareItem { name: string, value: string, note: string, high: bool }
 export struct CalItem { name: string, text: string, avoid: string }
 export struct CurvePoint { x: float, temp: int, duty: int }
@@ -186,6 +186,29 @@ component Plan inherits Rectangle {
 }
 
 // Boîtier vu de côté, façade à droite.
+// DPI de la souris : écrit en entier avant de s'appliquer, pour ne pas passer par 1, 16, 160
+component DpiField inherits VerticalLayout {
+    in property <int> dpi;
+    callback picked(int);
+    property <int> typed: field.text.is-float() ? field.text.to-float() : 0;
+    property <bool> valid: typed >= 100 && typed <= 25600;
+    spacing: 6px;
+    HorizontalLayout {
+        spacing: 8px;
+        Text { text: @tr("DPI de la souris"); color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; }
+        field := LineEdit {
+            width: 92px;
+            text: root.dpi > 0 ? root.dpi : "";
+            placeholder-text: @tr("inchangé");
+            accessible-label: @tr("DPI de la souris");
+            accepted => { if (root.valid) { root.picked(root.typed); } }
+        }
+        if root.valid && root.typed != root.dpi: Pill { text: @tr("Appliquer"); active: true; clicked => { root.picked(root.typed); } }
+        if root.dpi > 0 && root.typed == root.dpi: Pill { text: @tr("Retirer"); clicked => { field.text = ""; root.picked(0); } }
+    }
+    Label { text: field.text != "" && !root.valid ? @tr("Entre 100 et 25600.") : @tr("Tant que ce profil est actif. Le profil de la souris n'est pas modifié."); wrap: word-wrap; font-size: 12px; }
+}
+
 component KeyField inherits VerticalLayout {
     in property <string> text;
     in property <string> key;
@@ -637,6 +660,7 @@ export component App inherits Window {
     callback updates-toggled(bool);
     in-out property <bool> openrgb;
     in property <bool> openrgb-missing;
+    in property <bool> has-mouse;
     in-out property <bool> share;
     in property <string> share-preview;
     property <bool> share-open;
@@ -1232,6 +1256,8 @@ export component App inherits Window {
                                 Setting { text: "SYS_FAN4"; unit: @tr(" %"); minimum: -30; maximum: 30; value <=> root.draft.trim4; changed => { root.draft-changed(); } }
                             }
                             Rectangle { height: 1px; background: Theme.line; }
+                            if root.has-mouse || root.draft.dpi > 0: DpiField { dpi: root.draft.dpi; picked(v) => { root.draft.dpi = v; root.draft-changed(); } }
+                            if root.has-mouse || root.draft.dpi > 0: Rectangle { height: 1px; background: Theme.line; }
                             KeyField { text: @tr("Raccourci"); key: profile.hotkey; capturing: root.capturing == root.editing; message: root.capture-text; capture => { root.key-capture(root.editing); } cleared => { root.key-cleared(root.editing); } }
                             Rectangle { height: 1px; background: Theme.line; }
                             Pill { text: @tr("Reprendre les réglages en cours"); clicked => { root.draft-from-current(); } }
@@ -1573,7 +1599,7 @@ export component App inherits Window {
                                         spacing: 3px;
                                         horizontal-stretch: 1;
                                         Text { text: @tr("L'éclairage dynamique de Windows est actif"); color: Theme.text; }
-                                        Label { text: @tr("Il peut reprendre la main sur la souris."); }
+                                        Label { text: @tr("Il peut reprendre la main sur certains appareils."); }
                                     }
                                     Pill { text: @tr("Le désactiver"); clicked => { root.dynamic-lighting-off(); } }
                                 }

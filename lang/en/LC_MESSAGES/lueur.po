@@ -277,8 +277,8 @@ msgstr "History"
 msgid "Il entre"
 msgstr "In"
 
-msgid "Il peut reprendre la main sur la souris."
-msgstr "It may take over the mouse."
+msgid "Il peut reprendre la main sur certains appareils."
+msgstr "It may take over some devices."
 
 msgid "Il sort"
 msgstr "Out"
@@ -657,3 +657,18 @@ msgstr "Speed follows the profile and the temperatures. The BIOS takes over agai
 
 msgid "Voir ce qui part"
 msgstr "See what is sent"
+
+msgid "DPI de la souris"
+msgstr "Mouse DPI"
+
+msgid "inchangé"
+msgstr "unchanged"
+
+msgid "Appliquer"
+msgstr "Apply"
+
+msgid "Entre 100 et 25600."
+msgstr "Between 100 and 25600."
+
+msgid "Tant que ce profil est actif. Le profil de la souris n'est pas modifié."
+msgstr "While this profile is active. The mouse's own profile is not modified."
