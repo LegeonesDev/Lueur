@@ -1188,9 +1188,9 @@ export component App inherits Window {
                                 Switch { checked <=> root.draft.cooling; accessible-label: "Refroidissement du profil"; toggled => { root.draft-changed(); } }
                             }
                             Label { text: "Ventilateurs"; }
-                            HorizontalLayout {
+                            for row in [[0, 1, 2], [3, 4]]: HorizontalLayout {
                                 spacing: 6px;
-                                for name[i] in root.curve-names: Pill { horizontal-stretch: 1; min-width: 60px; text: name; active: root.draft.curve == i; clicked => { root.draft.curve = i; root.draft-changed(); } }
+                                for i in row: Pill { horizontal-stretch: 1; text: root.curve-names[i]; active: root.draft.curve == i; clicked => { root.draft.curve = i; root.draft-changed(); } }
                             }
                             if root.draft.curve == 3: Label { text: "La courbe Perso se dessine dans Refroidissement, quand ce profil est actif."; wrap: word-wrap; font-size: 12px; }
                             if root.draft.curve == 4: Setting { text: "Liquide"; label-width: 112px; unit: " °C"; minimum: root.goal-min-liquid; maximum: root.goal-max-liquid; value <=> root.draft.goal0; changed => { root.draft-changed(); } }
