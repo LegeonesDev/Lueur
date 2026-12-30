@@ -4,6 +4,8 @@ version = "0.5.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
 description = "Contrôle RGB et refroidissement, léger et natif"
+repository = "https://github.com/LegeonesDev/Lueur"
+homepage = "https://lueur.legeones.fr"
 default-run = "lueur"
 
 [dependencies]

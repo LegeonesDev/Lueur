@@ -1,0 +1,21 @@
+name: Vérifier
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test --locked
+      - run: cargo build --release --locked
+      # version non signée, pour essayer ; les versions publiées sont sur lueur.legeones.fr
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lueur-non-signe
+          path: target/release/lueur*.exe
+          retention-days: 14

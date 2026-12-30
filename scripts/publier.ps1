@@ -105,4 +105,9 @@ if ($enLigne -ne $version) { throw "le site annonce la version $enLigne" }
 git tag "v$version"
 git push -q origin HEAD "v$version"
 Assert-Ok 'git push'
+# les mêmes fichiers sur GitHub ; un raté ici n'empêche pas les mises à jour, qui viennent du site
+$texte = "$sortie\notes.md"
+[IO.File]::WriteAllText($texte, (($notes | ForEach-Object { "- $_" }) -join "`n"), $utf8)
+gh release create "v$version" $setup --repo LegeonesDev/Lueur --verify-tag --title "Lueur $version" --notes-file $texte
+if ($LASTEXITCODE) { Write-Warning "Version absente de GitHub : gh release create v$version" }
 Write-Host "Lueur $version est en ligne : $Site"
