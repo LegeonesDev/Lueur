@@ -1,4 +1,4 @@
-import { Slider, Switch, ScrollView, LineEdit, Palette } from "std-widgets.slint";
+import { Slider, Switch, ScrollView, LineEdit, ComboBox, Palette } from "std-widgets.slint";
 
 export struct EffectItem { name: string, from: color, to: color, colors: int, speed: bool, shape: bool }
 // Profil en cours de modification
@@ -10,6 +10,8 @@ export struct ProfileItem { name: string, summary: string, active: bool, modifie
 export struct FanItem { name: string, x: float, y: float, w: float, h: float, arrow: int, wall: int, intake: bool, big: bool, source: int, note: string, linked: bool }
 export struct CoolItem { names: string, plug: string, speed: string, trim: float, driven: bool }
 export struct HeaderItem { name: string, speed: string, fans: string }
+export struct RuleItem { program: string, profile: string }
+export struct SlotItem { from: string, to: string, profile: string, bad: bool }
 export struct Swatch { value: color }
 
 global Theme {
@@ -296,6 +298,8 @@ component ChartLine inherits Path {
 component CoolingChart inherits Rectangle {
     in property <int> tab;
     in property <int> rev;
+    // historique : 0 = une heure, 1 = un jour, 2 = trente jours
+    in property <int> span;
     in property <[CurvePoint]> points;
     in property <float> marker;
     in property <bool> dimmed;
@@ -303,15 +307,16 @@ component CoolingChart inherits Rectangle {
     pure callback path(int, int, float) -> string;
     callback moved(int, float);
     property <bool> history: root.tab == 2;
+    property <int> parts: root.history && root.span == 2 ? 3 : 4;
     height: 176px;
     for p in 5: Rectangle { x: 44px; y: plot.y + p * plot.height / 4; width: plot.width; height: 1px; background: Theme.line; }
     for p in 5: Label { x: 0; y: plot.y + p * plot.height / 4 - 9px; height: 18px; text: (100 - p * (root.history ? 20 : 25)) + (root.history ? " °C" : " %"); font-size: 12px; }
-    for t in 5: Label {
-        x: t == 4 ? parent.width - self.width : plot.x + t * plot.width / 4 - (t == 0 ? 0px : self.width / 2);
+    for t in root.parts + 1: Label {
+        x: t == root.parts ? parent.width - self.width : plot.x + t * plot.width / root.parts - (t == 0 ? 0px : self.width / 2);
         y: parent.height - 20px;
         height: 18px;
         font-size: 12px;
-        text: root.history ? (t == 4 ? "maintenant" : "-" + (60 - t * 15) + " min") : (root.tab == 0 ? 20 + t * 10 : 30 + t * 15) + " °C";
+        text: root.history ? (t == root.parts ? "maintenant" : root.span == 0 ? "-" + (60 - t * 15) + " min" : root.span == 1 ? "-" + (24 - t * 6) + " h" : "-" + (30 - t * 10) + " j") : (root.tab == 0 ? 20 + t * 10 : 30 + t * 15) + " °C";
     }
     plot := Rectangle {
         x: 44px;
@@ -321,9 +326,9 @@ component CoolingChart inherits Rectangle {
         if root.marker >= 0: Rectangle { x: root.marker * parent.width; width: 2px; background: #ffffff60; }
         if root.tab == 0: ChartLine { kind: 5; rev: root.rev; stroke: Theme.muted; path(k, r, q) => { root.path(k, r, q) } }
         if !root.history: ChartLine { kind: root.tab; rev: root.rev; stroke-width: 2.5px; stroke: root.dimmed ? Theme.muted : Theme.accent; path(k, r, q) => { root.path(k, r, q) } }
-        if root.history: ChartLine { kind: 2; rev: root.rev; stroke: Theme.series1; path(k, r, q) => { root.path(k, r, q) } }
-        if root.history: ChartLine { kind: 3; rev: root.rev; stroke: Theme.series2; path(k, r, q) => { root.path(k, r, q) } }
-        if root.history: ChartLine { kind: 4; rev: root.rev; stroke: Theme.series3; path(k, r, q) => { root.path(k, r, q) } }
+        if root.history: ChartLine { kind: 2 + 10 * root.span; rev: root.rev; stroke: Theme.series1; path(k, r, q) => { root.path(k, r, q) } }
+        if root.history: ChartLine { kind: 3 + 10 * root.span; rev: root.rev; stroke: Theme.series2; path(k, r, q) => { root.path(k, r, q) } }
+        if root.history: ChartLine { kind: 4 + 10 * root.span; rev: root.rev; stroke: Theme.series3; path(k, r, q) => { root.path(k, r, q) } }
         if root.history: Rectangle {
             if over.has-hover: Rectangle { x: over.mouse-x; width: 1px; background: #ffffff70; }
             over := TouchArea {
@@ -493,7 +498,8 @@ export component App inherits Window {
     in-out property <float> selected-size: 100;
 
     in property <bool> cooling-online;
-    in property <bool> emergency;
+    // pannes en cours, une par ligne
+    in property <string> trouble;
     in property <string> liquid;
     in property <string> gpu;
     in property <string> pump-rpm;
@@ -505,13 +511,16 @@ export component App inherits Window {
     in property <int> pump-mode;
     in property <string> cpu;
     in property <string> battery;
+    in property <int> battery-level: -1;
+    in property <bool> battery-low;
     property <[string]> curve-names: ["Silencieux", "Équilibré", "Performance", "Perso"];
     in-out property <int> chart-tab;
     in-out property <int> chart-rev;
     in property <[CurvePoint]> chart-points;
     in property <float> chart-marker: -1;
     pure callback chart-path(int, int, float) -> string;
-    pure callback history-at(float, int) -> string;
+    property <int> chart-span;
+    pure callback history-at(float, int, int) -> string;
     callback chart-tab-changed();
     callback chart-moved(int, float);
 
@@ -523,6 +532,22 @@ export component App inherits Window {
     in-out property <int> auto-idle;
     in property <string> game;
     callback auto-changed();
+    in property <[string]> profile-names;
+    in property <[RuleItem]> rules;
+    in property <[string]> recent;
+    callback rule-added(string);
+    callback rule-edited(int, string, string);
+    callback rule-removed(int);
+    in property <[SlotItem]> slots;
+    callback slot-added();
+    callback slot-edited(int, string, string, string);
+    callback slot-removed(int);
+    in-out property <bool> alert-cooling;
+    in-out property <int> alert-battery;
+    in-out property <bool> alert-blink;
+    callback alerts-changed();
+    callback alert-sample();
+    in property <string> command-line;
     callback game-refused();
     // -2 : aucune saisie, -1 : lumières, sinon rang du profil
     in-out property <int> capturing: -2;
@@ -652,6 +677,24 @@ export component App inherits Window {
                 NavItem { text: "Réglages"; active: root.page == 4; clicked => { root.page = 4; } }
                 Rectangle { vertical-stretch: 1; }
                 if root.update-version != "": Pill { text: "Mise à jour " + root.update-version; clicked => { root.page = 4; } }
+                if root.battery-level >= 0: HorizontalLayout {
+                    padding: 6px;
+                    spacing: 8px;
+                    accessible-role: text;
+                    accessible-label: "Batterie de la souris : " + root.battery;
+                    Label { text: "Souris"; horizontal-stretch: 1; color: Theme.text; }
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 34px;
+                            height: 8px;
+                            border-radius: 4px;
+                            background: Theme.line;
+                            Rectangle { x: 0; width: max(8px, parent.width * root.battery-level / 100); height: 100%; border-radius: 4px; background: root.battery-low ? Theme.warn : Theme.accent; }
+                        }
+                    }
+                    Label { text: root.battery-level + " %"; color: root.battery-low ? Theme.warn : Theme.text; }
+                }
                 HorizontalLayout {
                     padding: 6px;
                     spacing: 10px;
@@ -665,11 +708,15 @@ export component App inherits Window {
             padding: 24px;
             spacing: 16px;
 
-            if root.emergency: Rectangle {
-                height: 44px;
+            if root.trouble != "": Rectangle {
                 border-radius: 10px;
                 background: #4a1b14;
-                Text { x: 16px; text: "Liquide trop chaud : pompe et ventilateurs forcés au maximum."; color: #ffd3c8; vertical-alignment: center; height: 100%; }
+                VerticalLayout {
+                    padding: 12px;
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    Text { text: root.trouble; color: #ffd3c8; wrap: word-wrap; }
+                }
             }
 
             if root.page == 0: HorizontalLayout {
@@ -807,10 +854,13 @@ export component App inherits Window {
                                 spacing: 18px;
                                 alignment: start;
                                 for name[i] in ["Radiateur", "Boîtier", "Historique"]: ChartTab { text: name; active: root.chart-tab == i; clicked => { root.chart-tab = i; root.chart-tab-changed(); } }
+                                if root.chart-tab == 2: Rectangle { width: 24px; }
+                                for name[i] in root.chart-tab == 2 ? ["1 h", "24 h", "30 j"] : []: ChartTab { text: name; active: root.chart-span == i; clicked => { root.chart-span = i; } }
                             }
                             CoolingChart {
                                 tab: root.chart-tab;
                                 rev: root.chart-rev;
+                                span: root.chart-span;
                                 points: root.chart-points;
                                 marker: root.chart-marker;
                                 dimmed: root.chart-tab == 0 ? !root.cooling-enabled : !root.air-control;
@@ -831,7 +881,7 @@ export component App inherits Window {
                                 font-size: 12px;
                                 height: 34px;
                                 vertical-alignment: top;
-                                text: root.chart-tab == 2 ? (chart-hover.x-ratio >= 0 ? root.history-at(chart-hover.x-ratio, root.chart-rev) : "La dernière heure. Passe la souris sur le graphique pour lire une valeur.")
+                                text: root.chart-tab == 2 ? (chart-hover.x-ratio >= 0 ? root.history-at(chart-hover.x-ratio, root.chart-rev, root.chart-span) : "Passe la souris sur le graphique pour lire une valeur. Un trou : Lueur était fermé.")
                                     : root.chart-tab == 1 ? "Prises SYS_FAN, selon la carte graphique. Le processeur compte aussi : le plus chaud décide. Glisse un point pour créer ta courbe Perso."
                                     : "Selon la température du liquide. Glisse un point pour créer ta courbe Perso. Au-dessus de 55 °C, tout passe au maximum.";
                             }
@@ -1256,14 +1306,33 @@ export component App inherits Window {
                                 padding: 18px;
                                 spacing: 12px;
                                 HorizontalLayout {
-                                    Text { text: "Changer de profil pendant un jeu"; color: Theme.text; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
-                                    Switch { checked <=> root.auto-game; accessible-label: "Profil automatique pendant un jeu"; toggled => { root.auto-changed(); } }
+                                    Text { text: "Changer de profil selon le jeu ou le logiciel"; color: Theme.text; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
+                                    Switch { checked <=> root.auto-game; accessible-label: "Profil automatique selon le jeu ou le logiciel"; toggled => { root.auto-changed(); } }
                                 }
                                 HorizontalLayout {
                                     spacing: 8px;
                                     alignment: start;
-                                    Label { text: "Profil à activer"; width: 130px; }
+                                    Label { text: "Pour tous les jeux"; width: 130px; }
+                                    Pill { text: "Aucun"; active: root.auto-profile == ""; clicked => { root.auto-profile = ""; root.auto-changed(); } }
                                     for p in root.profiles: Pill { text: p.name; active: root.auto-profile == p.name; clicked => { root.auto-profile = p.name; root.auto-changed(); } }
+                                }
+                                for r[i] in root.rules: HorizontalLayout {
+                                    spacing: 8px;
+                                    Label { text: i == 0 ? "Sauf pour" : ""; width: 130px; }
+                                    program := LineEdit { horizontal-stretch: 1; text: r.program; placeholder-text: "blender.exe"; accessible-label: "Jeu ou logiciel"; edited(t) => { root.rule-edited(i, t, chosen.current-value); } }
+                                    chosen := ComboBox { width: 180px; model: root.profile-names; current-value: r.profile; accessible-label: "Profil de ce programme"; selected(v) => { root.rule-edited(i, program.text, v); } }
+                                    Pill { text: "Retirer"; clicked => { root.rule-removed(i); } }
+                                }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    alignment: start;
+                                    Label { text: "Ajouter"; width: 130px; }
+                                    for name[i] in root.recent: Rectangle {
+                                        width: i < 4 ? choice.min-width : 0px;
+                                        visible: i < 4;
+                                        choice := Pill { width: 100%; text: name; clicked => { root.rule-added(name); } }
+                                    }
+                                    Pill { text: "Autre…"; clicked => { root.rule-added(""); } }
                                 }
                                 HorizontalLayout {
                                     spacing: 8px;
@@ -1275,12 +1344,60 @@ export component App inherits Window {
                                     Label { text: "Pas des jeux"; width: 130px; }
                                     LineEdit { horizontal-stretch: 1; text <=> root.auto-ignored; placeholder-text: "programme.exe"; accessible-label: "Programmes à ignorer"; edited => { root.auto-changed(); } }
                                 }
-                                if root.game == "": Label { text: "Les jeux Steam, Epic, EA, Xbox, Riot et ceux connus de Windows sont reconnus. Tes réglages reviennent quand le jeu se ferme."; wrap: word-wrap; font-size: 12px; }
+                                if root.game == "": Label { text: "Les jeux Steam, Epic, EA, Xbox, Riot et ceux connus de Windows sont reconnus. Tes réglages reviennent quand le programme se ferme."; wrap: word-wrap; font-size: 12px; }
                                 if root.game != "": HorizontalLayout {
                                     spacing: 8px;
                                     Label { text: "Jeu en cours : " + root.game; color: Theme.text; horizontal-stretch: 1; }
                                     Pill { text: "Ce n'est pas un jeu"; clicked => { root.game-refused(); } }
                                 }
+                            }
+                        }
+                        Panel {
+                            VerticalLayout {
+                                padding: 18px;
+                                spacing: 12px;
+                                HorizontalLayout {
+                                    Text { text: "Changer de profil à certaines heures"; color: Theme.text; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
+                                    Pill { text: "Ajouter un horaire"; clicked => { root.slot-added(); } }
+                                }
+                                for s[i] in root.slots: HorizontalLayout {
+                                    spacing: 8px;
+                                    Label { text: "De"; }
+                                    from := LineEdit { width: 80px; text: s.from; accessible-label: "Début"; edited(t) => { root.slot-edited(i, t, to.text, night.current-value); } }
+                                    Label { text: "à"; }
+                                    to := LineEdit { width: 80px; text: s.to; accessible-label: "Fin"; edited(t) => { root.slot-edited(i, from.text, t, night.current-value); } }
+                                    night := ComboBox { width: 180px; model: root.profile-names; current-value: s.profile; accessible-label: "Profil de cet horaire"; selected(v) => { root.slot-edited(i, from.text, to.text, v); } }
+                                    Label { text: s.bad ? "Écris l'heure comme 23:30." : ""; color: Theme.warn; horizontal-stretch: 1; }
+                                    Pill { text: "Retirer"; clicked => { root.slot-removed(i); } }
+                                }
+                                Label { text: "Tous les jours. Ensuite, tes réglages d'avant reviennent. Un jeu passe avant l'horaire."; wrap: word-wrap; font-size: 12px; }
+                            }
+                        }
+                        Panel {
+                            VerticalLayout {
+                                padding: 18px;
+                                spacing: 12px;
+                                HorizontalLayout {
+                                    spacing: 16px;
+                                    VerticalLayout {
+                                        spacing: 3px;
+                                        horizontal-stretch: 1;
+                                        Text { text: "Prévenir d'une panne de refroidissement"; color: Theme.text; font-weight: 600; }
+                                        Label { text: "Pompe ou ventilateur arrêté, liquide trop chaud, H115i qui ne répond plus."; }
+                                    }
+                                    VerticalLayout { alignment: center; Pill { text: "Essayer"; clicked => { root.alert-sample(); } } }
+                                    VerticalLayout { alignment: center; Switch { checked <=> root.alert-cooling; accessible-label: "Prévenir d'une panne de refroidissement"; toggled => { root.alerts-changed(); } } }
+                                }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Text { text: "Prévenir quand la batterie de la souris baisse"; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; }
+                                    for m in [0, 10, 20, 30]: Pill { text: m == 0 ? "Jamais" : m + " %"; active: root.alert-battery == m; clicked => { root.alert-battery = m; root.alerts-changed(); } }
+                                }
+                                HorizontalLayout {
+                                    Text { text: "Faire aussi clignoter la souris en rouge"; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; }
+                                    Switch { checked <=> root.alert-blink; accessible-label: "Faire clignoter la souris"; toggled => { root.alerts-changed(); } }
+                                }
+                                Label { text: "Pendant un jeu, l'avis de batterie attend la fin, sauf à 10 %."; font-size: 12px; }
                             }
                         }
                         Panel {
@@ -1307,6 +1424,11 @@ export component App inherits Window {
                                 HorizontalLayout {
                                     Text { text: "Démarrer avec Windows, dans la zone de notification"; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; }
                                     Switch { checked <=> root.autostart; accessible-label: "Démarrer avec Windows"; toggled => { root.autostart-toggled(self.checked); } }
+                                }
+                                HorizontalLayout {
+                                    spacing: 16px;
+                                    Text { text: "Commande pour un Stream Deck ou un script"; color: Theme.text; vertical-alignment: center; }
+                                    LineEdit { horizontal-stretch: 1; read-only: true; text: root.command-line; accessible-label: "Commande"; }
                                 }
                                 HorizontalLayout {
                                     spacing: 8px;

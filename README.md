@@ -24,6 +24,8 @@ cargo build --release      # target/release/lueur.exe
 lueur --scan               # liste les appareils (Lueur fermé), sans changer les couleurs
 lueur --reduit             # démarre dans la zone de notification
 lueur --quitter            # ferme l'instance en cours
+lueur --profil "Gaming"    # active un profil ; démarre Lueur s'il est fermé
+lueur --lumieres on        # ou off, ou inverser
 ```
 
 Réglages : `%APPDATA%\Lueur\config.json`. Journal des démarrages, veilles et fermetures : `journal.txt`, à côté.
@@ -57,10 +59,20 @@ Toute modification de `src/bin/lueur-ram.rs`, `src/pawn.rs`, `src/cpu.rs`, `src/
 
 ## Automatismes
 
-- `src/auto.rs` : profil activé pendant un jeu (au premier plan, reconnu par Windows, par son dossier ou par la liste de l'utilisateur), puis retour aux réglages d'avant quand son programme se ferme, sauf si un autre profil a été choisi entre-temps. `auto.before` survit à un redémarrage.
+- `src/auto.rs` : profil activé quand un jeu (reconnu par Windows, par son dossier ou par la liste de l'utilisateur) ou un logiciel de `auto.rules` passe au premier plan, jusqu'à sa fermeture. Le dernier lancé décide.
+- Horaires (`auto.slots`), tous les jours ; une fin avant le début tombe le lendemain.
+- Les deux passent par `Config::borrow` : les réglages d'avant sont gardés dans `auto.before` (programme) et `auto.night` (horaire), survivent à un redémarrage et reviennent ensuite, sauf si un autre profil a été choisi entre-temps. Un horaire qui commence ou finit pendant un jeu change ce que l'on retrouve après.
+- `src/command.rs` : la commande passe par `commande.json` et un signal. Code de sortie 1 si le profil n'existe pas.
 - Lumières éteintes quand la session est verrouillée ou inactive (`Engine.away`), sans toucher aux réglages.
 - `src/hotkeys.rs` : raccourcis globaux. Ctrl + Alt + lettre ou chiffre est refusé, car c'est AltGr.
 - Sauvegarde et import dans Réglages ; l'import garde les anciens réglages dans `config.avant-import.json`.
+
+## Alertes et historique
+
+- `src/alerts.rs` : pompe sous 300 tr/min pendant 10 s, ventilateur arrêté 20 s, H115i muet 2 min, liquide trop chaud. Un ventilateur ne compte que s'il a déjà tourné (`alerts.turning`) et si on lui demande au moins 25 %.
+- Une panne prévient une fois, et reste affichée en haut de la fenêtre tant qu'elle dure. Les pannes graves jouent aussi un son, car Windows ne montre pas les notifications pendant un jeu.
+- Batterie de la souris : un avis au niveau choisi (après le jeu en cours), un autre à 10 %.
+- `src/history.rs` : 720 cases par durée (5 s, 2 min, 1 h), moyenne et maximum, dans `historique.json`, écrit toutes les 10 min et à la fermeture.
 
 `src/airflow.rs` estime le flux (écoulement potentiel 2D) ; `src/tray.rs` gère l'icône et le panneau rapide.
 

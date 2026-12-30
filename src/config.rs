@@ -1,4 +1,5 @@
 use crate::airflow::Airflow;
+use crate::alerts::AlertConfig;
 use crate::auto::{AutoConfig, Before};
 use crate::cooling::{self, CoolingConfig, PumpMode};
 use crate::devices::Driver;
@@ -85,6 +86,7 @@ pub struct Config {
     /// Dernier profil activé.
     pub last: String,
     pub auto: AutoConfig,
+    pub alerts: AlertConfig,
     /// Raccourci qui allume ou éteint les lumières.
     pub lights_hotkey: Option<Hotkey>,
     /// Chercher les mises à jour chaque jour.
@@ -110,6 +112,7 @@ impl Default for Config {
             profiles: Profile::defaults(),
             last: String::new(),
             auto: AutoConfig::default(),
+            alerts: AlertConfig::default(),
             lights_hotkey: None,
             updates: true,
             openrgb: false,
@@ -164,27 +167,51 @@ impl Config {
         if self.profiles.iter().any(|p| p.name == old) {
             return; // un homonyme garde ses liens
         }
-        for linked in [&mut self.last, &mut self.auto.profile] {
-            if *linked == old {
-                *linked = name.into();
+        let a = &mut self.auto;
+        let named = [&mut self.last, &mut a.profile].into_iter();
+        let named = named.chain(a.rules.iter_mut().map(|r| &mut r.profile)).chain(a.slots.iter_mut().map(|s| &mut s.profile));
+        let named = named.chain([&mut a.before, &mut a.night].into_iter().flatten().flat_map(|b| [&mut b.last, &mut b.profile]));
+        named.filter(|n| **n == old).for_each(|n| *n = name.into());
+    }
+
+    /// Remplace les réglages en cours ; rend les précédents.
+    fn swap(&mut self, p: Profile, last: String) -> (Profile, String) {
+        let old = (self.current(""), std::mem::replace(&mut self.last, last));
+        (self.lights_on, self.brightness, self.effect, self.cooling) = (p.lights_on, p.brightness, p.effect, p.cooling);
+        old
+    }
+
+    /// Emprunte un profil, ou rend les réglages d'avant avec `None`. Un autre profil
+    /// choisi entre-temps par l'utilisateur reste en place.
+    fn borrow(&mut self, place: fn(&mut AutoConfig) -> &mut Option<Before>, want: Option<&str>) {
+        if place(&mut self.auto).as_ref().map(|b| b.profile.as_str()) == want {
+            return;
+        }
+        if let Some(b) = place(&mut self.auto).take() {
+            if self.last == b.profile {
+                self.swap(b.settings, b.last);
             }
         }
-    }
-
-    pub fn begin_game(&mut self) {
-        let Some(i) = self.profiles.iter().position(|p| p.name == self.auto.profile) else { return };
-        if self.auto.before.is_none() {
-            self.auto.before = Some(Before { settings: self.current(""), last: self.last.clone() });
+        if let Some(i) = want.and_then(|w| self.profiles.iter().position(|p| p.name == w)) {
+            let before = Before { settings: self.current(""), last: self.last.clone(), profile: self.profiles[i].name.clone() };
+            *place(&mut self.auto) = Some(before);
+            self.apply(i);
         }
-        self.apply(i);
     }
 
-    /// Revient aux réglages d'avant le jeu, sauf si un autre profil a été choisi entre-temps.
-    pub fn end_game(&mut self) {
-        let Some(b) = self.auto.before.take() else { return };
-        if self.last == self.auto.profile {
-            let p = b.settings;
-            (self.lights_on, self.brightness, self.effect, self.cooling, self.last) = (p.lights_on, p.brightness, p.effect, p.cooling, b.last);
+    /// Profil du jeu ou du logiciel en cours.
+    pub fn follow_program(&mut self, want: Option<&str>) {
+        self.borrow(|a| &mut a.before, want);
+    }
+
+    /// Profil de l'horaire en cours. Pendant un jeu, il change ce que l'on retrouvera ensuite.
+    pub fn follow_schedule(&mut self, want: Option<&str>) {
+        let playing = self.auto.before.take_if(|b| b.profile == self.last);
+        let now = playing.as_ref().map(|b| self.swap(b.settings.clone(), b.last.clone()));
+        self.borrow(|a| &mut a.night, want);
+        if let (Some(b), Some((settings, last))) = (playing, now) {
+            let (settings, last) = self.swap(settings, last);
+            self.auto.before = Some(Before { settings, last, ..b });
         }
     }
 
@@ -234,6 +261,9 @@ impl Config {
             c.cooling.trims = trims;
             c.profiles.iter_mut().for_each(|p| p.cooling.trims = trims);
         }
+        // gardé par une version d'avant les profils par programme
+        let game = c.auto.profile.clone();
+        c.auto.before.iter_mut().filter(|b| b.profile.is_empty()).for_each(|b| b.profile = game.clone());
         if c.last.is_empty() {
             c.last = c.profiles.iter().find(|p| c.matches(p)).map_or(String::new(), |p| p.name.clone());
         }
@@ -243,9 +273,13 @@ impl Config {
     /// Copie des réglages, à garder ou à passer à un autre PC.
     pub fn export(&self, to: &std::path::Path) -> Result<()> {
         let mut c = self.clone();
-        c.auto.before = None;
+        // les réglages choisis, pas ceux empruntés par un jeu ou un horaire
+        c.follow_program(None);
+        c.follow_schedule(None);
         // propres à ce PC
         (c.share, c.shared) = (false, BTreeSet::new());
+        let fresh = AlertConfig::default();
+        (c.alerts.told, c.alerts.turning) = (fresh.told, fresh.turning);
         Ok(std::fs::write(to, serde_json::to_string_pretty(&c)?)?)
     }
 
@@ -255,7 +289,7 @@ impl Config {
         let raw: serde_json::Value = serde_json::from_str(&text).context("ce n'est pas une sauvegarde de Lueur")?;
         ensure!(raw.get("profiles").is_some() && raw.get("effect").is_some(), "ce n'est pas une sauvegarde de Lueur");
         let mut c = Self::parse(&text).context("sauvegarde abîmée")?;
-        c.auto.before = None;
+        (c.auto.before, c.auto.night) = (None, None);
         let path = Self::path();
         if path.exists() {
             std::fs::copy(&path, path.with_extension("avant-import.json"))?;
@@ -284,27 +318,68 @@ mod tests {
         let mut c = Config::default();
         c.apply(1);
         let calm = c.clone();
-        c.begin_game();
+        c.follow_program(Some("Gaming"));
         assert!(c.matches(&c.profiles[0]) && c.last == "Gaming");
-        c.begin_game();
-        c.end_game();
+        c.follow_program(Some("Gaming"));
+        c.follow_program(None);
         assert_eq!(c, calm, "tout revient comme avant");
-        c.end_game();
+        c.follow_program(None);
         assert_eq!(c, calm);
-        c.begin_game();
+        c.follow_program(Some("Gaming"));
         c.lights_on = false;
-        c.end_game();
+        c.follow_program(None);
         assert_eq!(c, calm, "éteindre pendant le jeu n'empêche pas le retour");
         c.apply(0);
         c.save_profile("Autre");
         c.apply(1);
-        c.begin_game();
+        let calm = c.clone();
+        c.follow_program(Some("Gaming"));
+        c.follow_program(Some("Autre"));
+        assert_eq!(c.last, "Autre", "un logiciel lancé pendant un jeu");
+        c.follow_program(None);
+        assert_eq!(c, calm, "les réglages de départ, pas ceux du jeu");
+        c.follow_program(Some("Gaming"));
         c.apply(2);
-        c.end_game();
+        c.follow_program(None);
         assert!(c.last == "Autre" && c.auto.before.is_none(), "un profil choisi pendant le jeu reste");
-        c.auto.profile = "Disparu".into();
-        c.begin_game();
-        assert!(c.auto.before.is_none());
+        c.follow_program(Some("Disparu"));
+        assert!(c.auto.before.is_none() && c.last == "Autre");
+    }
+
+    #[test]
+    fn schedules_and_games_mix() {
+        let mut start = Config::default();
+        start.brightness = 0.7;
+        start.save_profile("Jour");
+        // un horaire qui commence et finit pendant un jeu ne le dérange pas
+        let mut c = start.clone();
+        c.follow_program(Some("Gaming"));
+        let gaming = c.current("");
+        c.follow_schedule(Some("Full black"));
+        assert!(c.current("") == gaming && c.last == "Gaming");
+        c.follow_program(None);
+        assert!(!c.lights_on && c.last == "Full black", "le jeu fini, c'est la nuit");
+        c.follow_program(Some("Gaming"));
+        c.follow_schedule(None);
+        assert_eq!(c.last, "Gaming");
+        c.follow_program(None);
+        assert_eq!(c, start);
+        // un profil choisi à la main pendant l'horaire reste, même après un jeu
+        c.follow_schedule(Some("Full black"));
+        c.apply(0);
+        c.follow_program(Some("Full black"));
+        c.follow_program(None);
+        assert_eq!(c.last, "Gaming");
+        c.follow_schedule(None);
+        assert!(c.last == "Gaming" && c.auto.night.is_none());
+        // renommer pendant l'emprunt n'empêche pas le retour
+        let mut c = start.clone();
+        c.auto.slots.push(crate::auto::Slot { from: 0, to: 60, profile: "Full black".into() });
+        c.follow_schedule(Some("Full black"));
+        c.rename_profile(1, "Nuit");
+        assert_eq!(c.auto.slots[0].profile, "Nuit");
+        c.follow_schedule(None);
+        assert_eq!((c.last.as_str(), c.brightness), ("Jour", 0.7));
     }
 
     #[test]
@@ -331,10 +406,10 @@ mod tests {
             assert!(Config::import(&file).is_err(), "{bad}");
         }
         let mut c = Config::default();
-        c.begin_game();
+        c.follow_program(Some("Full black"));
         c.export(&file).unwrap();
         let back = Config::parse(&std::fs::read_to_string(&file).unwrap()).unwrap();
-        assert!(back.auto.before.is_none() && back.profiles == c.profiles);
+        assert!(back.auto.before.is_none() && back.profiles == c.profiles && back.lights_on);
         std::fs::remove_file(&file).unwrap();
     }
 

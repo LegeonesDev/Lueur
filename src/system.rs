@@ -291,6 +291,46 @@ pub fn known_games() -> Vec<String> {
     root.enum_keys().flatten().filter_map(path).map(|p| p.to_lowercase()).collect()
 }
 
+#[link(name = "kernel32")]
+extern "system" {
+    fn AttachConsole(pid: u32) -> i32;
+    fn GetStdHandle(id: u32) -> Handle;
+    fn FileTimeToSystemTime(f: *const u64, s: *mut [u16; 8]) -> i32;
+    fn SystemTimeToTzSpecificLocalTime(zone: *const c_void, utc: *const [u16; 8], local: *mut [u16; 8]) -> i32;
+}
+#[link(name = "winmm")]
+extern "system" {
+    fn PlaySoundW(name: *const u16, module: Handle, flags: u32) -> i32;
+}
+
+/// Écrit dans le terminal qui a lancé Lueur, s'il y en a un.
+pub fn console() {
+    // une sortie déjà redirigée vers un fichier ou un autre programme reste en place
+    const ERROR_OUTPUT: u32 = -12i32 as u32;
+    unsafe {
+        if GetStdHandle(ERROR_OUTPUT).is_null() {
+            AttachConsole(u32::MAX);
+        }
+    }
+}
+
+/// Heure locale d'un instant (secondes depuis 1970) :
+/// année, mois, jour de la semaine, jour, heure, minute, seconde, ms.
+pub fn local_time(unix: u64) -> [u16; 8] {
+    let (ticks, mut utc, mut local) = ((unix + 11_644_473_600) * 10_000_000, [0; 8], [0; 8]);
+    unsafe {
+        FileTimeToSystemTime(&ticks, &mut utc);
+        SystemTimeToTzSpecificLocalTime(std::ptr::null(), &utc, &mut local);
+    }
+    local
+}
+
+/// Son d'erreur de Windows : il s'entend même si les notifications sont coupées.
+pub fn alarm() {
+    const ALIAS_ASYNC: u32 = 0x1_0001;
+    unsafe { PlaySoundW(wide("SystemHand").as_ptr(), std::ptr::null_mut(), ALIAS_ASYNC) };
+}
+
 /// Temps depuis la dernière action au clavier ou à la souris.
 pub fn idle_time() -> std::time::Duration {
     let mut info = [8, 0];
@@ -399,6 +439,13 @@ mod tests {
     fn process_entry_layout() {
         assert_eq!(std::mem::size_of::<ProcessEntry>(), 568);
         assert_eq!(std::mem::size_of::<FileDialog>(), 152);
+    }
+
+    #[test]
+    fn local_time_reads() {
+        let t = local_time(1_798_675_200); // 2026-12-31 00:00 UTC
+        assert_eq!((t[0], t[1]), (2026, 12));
+        assert!(t[3] >= 30 && t[5] % 15 == 0 && t[6] == 0);
     }
 
     #[test]

@@ -1,11 +1,12 @@
 //! Réglages : jeux, extinction automatique, raccourcis, sauvegarde et import.
 
-use crate::auto::parse_list;
+use crate::airflow_ui::sync;
+use crate::auto::{parse_list, parse_time, time_label, Rule, Slot};
 use crate::config::Config;
 use crate::engine::Engine;
 use crate::hotkeys::{self, Capture, Hotkey};
-use crate::system;
-use crate::ui::App;
+use crate::ui::{App, RuleItem, SlotItem};
+use crate::{alerts, system};
 use slint::{ComponentHandle, Model, ModelRc, Timer, TimerMode, VecModel};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -29,13 +30,90 @@ pub fn sync_keys(c: &Config) {
 
 /// Champs de la page : à l'ouverture seulement, pour ne pas gêner la frappe.
 pub fn push(app: &App, engine: &Engine) {
-    let a = engine.config().auto;
+    let c = engine.config();
+    app.set_alert_cooling(c.alerts.cooling);
+    app.set_alert_battery(c.alerts.battery as i32);
+    app.set_alert_blink(c.alerts.blink);
+    let a = c.auto;
+    // lignes recréées : un champ déjà touché ne suit plus le modèle
+    app.set_rules(ModelRc::new(VecModel::from_iter(a.rules.iter().map(|r| RuleItem { program: r.program.as_str().into(), profile: r.profile.as_str().into() }))));
+    app.set_slots(ModelRc::new(VecModel::from_iter(a.slots.iter().map(|s| SlotItem { from: time_label(s.from).into(), to: time_label(s.to).into(), profile: s.profile.as_str().into(), bad: false }))));
     app.set_auto_game(a.game);
     app.set_auto_profile(a.profile.into());
     app.set_auto_extra(a.extra.join(", ").into());
     app.set_auto_ignored(a.ignored.join(", ").into());
     app.set_auto_lock(a.lock_off);
     app.set_auto_idle(a.idle_minutes as i32);
+}
+
+/// Programmes récents, sans ceux qui ont déjà une règle.
+pub fn push_recent(app: &App, engine: &Engine) {
+    let rules = engine.config().auto.rules;
+    let known: Vec<String> = rules.iter().flat_map(|r| parse_list(&r.program)).collect();
+    let list = engine.recent_programs().into_iter().filter(|p| !known.contains(p)).map(Into::into);
+    sync(app.get_recent(), list.collect(), |m| app.set_recent(m));
+}
+
+fn remove<T>(list: &mut Vec<T>, i: i32) {
+    if (i as usize) < list.len() {
+        list.remove(i as usize);
+    }
+}
+
+fn wire_rules(app: &App, engine: &Arc<Engine>, changed: impl Fn() + Clone + 'static) {
+    // ajouter ou retirer une ligne redessine la liste
+    let redraw = {
+        let (weak, e) = (app.as_weak(), engine.clone());
+        move |change: &dyn Fn(&mut Config)| {
+            e.update(|c| change(c));
+            push(&weak.unwrap(), &e);
+            push_recent(&weak.unwrap(), &e);
+            changed();
+        }
+    };
+    let r = redraw.clone();
+    app.on_rule_added(move |program| {
+        r(&|c| {
+            let profile = c.profiles.first().map_or(String::new(), |p| p.name.clone());
+            c.auto.rules.push(Rule { program: program.to_string(), profile });
+        })
+    });
+    let r = redraw.clone();
+    app.on_rule_removed(move |i| r(&|c| remove(&mut c.auto.rules, i)));
+    let (weak, e) = (app.as_weak(), engine.clone());
+    app.on_rule_edited(move |i, program, profile| {
+        e.update(|c| {
+            if let Some(r) = c.auto.rules.get_mut(i as usize) {
+                *r = Rule { program: program.to_string(), profile: profile.to_string() };
+            }
+        });
+        weak.unwrap().get_rules().set_row_data(i as usize, RuleItem { program, profile });
+        crate::tray::changed();
+    });
+    let r = redraw.clone();
+    app.on_slot_added(move || {
+        r(&|c| {
+            // le profil le plus calme d'abord : c'est surtout pour la nuit
+            let quiet = c.profiles.iter().find(|p| !p.lights_on).or(c.profiles.last());
+            let profile = quiet.map_or(String::new(), |p| p.name.clone());
+            c.auto.slots.push(Slot { from: 23 * 60, to: 8 * 60, profile });
+        })
+    });
+    let r = redraw;
+    app.on_slot_removed(move |i| r(&|c| remove(&mut c.auto.slots, i)));
+    let (weak, e) = (app.as_weak(), engine.clone());
+    app.on_slot_edited(move |i, from, to, profile| {
+        let times = parse_time(&from).zip(parse_time(&to));
+        if let Some((from, to)) = times {
+            e.update(|c| {
+                if let Some(s) = c.auto.slots.get_mut(i as usize) {
+                    *s = Slot { from, to, profile: profile.to_string() };
+                }
+            });
+            crate::tray::changed();
+        }
+        weak.unwrap().get_slots().set_row_data(i as usize, SlotItem { from, to, profile, bad: times.is_none() });
+    });
 }
 
 fn set_key(c: &mut Config, target: i32, key: Option<Hotkey>) {
@@ -52,6 +130,19 @@ fn set_key(c: &mut Config, target: i32, key: Option<Hotkey>) {
 /// `changed` redessine la fenêtre et enregistre.
 pub fn wire(app: &App, engine: &Arc<Engine>, changed: impl Fn() + Clone + 'static) {
     push(app, engine);
+    wire_rules(app, engine, changed.clone());
+    let (weak, e, done) = (app.as_weak(), engine.clone(), changed.clone());
+    app.on_alerts_changed(move || {
+        let a = weak.unwrap();
+        e.update(|c| {
+            c.alerts.cooling = a.get_alert_cooling();
+            c.alerts.battery = a.get_alert_battery().clamp(0, 100) as u8;
+            c.alerts.blink = a.get_alert_blink();
+        });
+        done();
+    });
+    let e = engine.clone();
+    app.on_alert_sample(move || alerts::sample(&e));
     let (weak, e, done) = (app.as_weak(), engine.clone(), changed.clone());
     app.on_auto_changed(move || {
         let a = weak.unwrap();

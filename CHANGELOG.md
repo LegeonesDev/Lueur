@@ -2,6 +2,14 @@
 
 Chaque version publiée a sa section : `scripts/publier.ps1` en tire les notes affichées dans Lueur et sur le site.
 
+## 0.4.0
+
+- Alertes Windows si la pompe ou un ventilateur s'arrête, si le liquide chauffe trop ou si le H115i ne répond plus.
+- Batterie de la souris visible dans la fenêtre et au survol de l'icône, avec un avis quand elle baisse.
+- Historique des températures sur 24 heures et 30 jours, gardé quand Lueur se ferme.
+- Un profil différent par jeu ou par logiciel, et des profils à heures fixes.
+- Commande `lueur --profil` pour un Stream Deck ou un script.
+
 ## 0.3.0
 
 - Autres marques : Lueur peut piloter les appareils qu'il ne connaît pas en passant par OpenRGB (Appareils, désactivé au départ).

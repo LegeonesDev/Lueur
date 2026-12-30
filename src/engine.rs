@@ -6,8 +6,8 @@ use crate::config::Config;
 use crate::cooling::CoolingStatus;
 use crate::devices::{msi_gpu::NvGpu, openrgb, Driver, RgbDevice, Zone, DRIVERS};
 use crate::effects::{self, Clock, Kind, Point};
+use crate::history::{self, Cell, History};
 use crate::types::Rgb;
-use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
@@ -56,11 +56,10 @@ pub struct Sensors {
     pub cpu: Option<f32>,
 }
 
-/// Liquide, carte graphique, processeur ; NaN = inconnu.
-pub type Sample = [f32; 3];
-pub const HISTORY_STEP: Duration = Duration::from_secs(5);
-/// Une heure.
-pub const HISTORY: usize = 720;
+const HISTORY_STEP: Duration = Duration::from_secs(history::STEPS[0]);
+/// Clignotement d'alerte de la souris : trois éclats.
+const BLINK: Duration = Duration::from_millis(400);
+const BLINKS: u32 = 3;
 
 /// Affichage provisoire demandé par la fenêtre, jamais enregistré.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -80,11 +79,16 @@ pub struct Engine {
     sensors: Mutex<Sensors>,
     /// Ventilateurs branchés sur la carte mère.
     pub case: CaseFans,
-    history: Mutex<VecDeque<Sample>>,
+    history: Mutex<History>,
+    /// Pannes en cours, en clair.
+    troubles: Mutex<Vec<String>>,
+    blink: Mutex<Option<Instant>>,
     /// PC verrouillé ou inactif : lumières éteintes, sans toucher aux réglages.
     pub away: AtomicBool,
     /// Jeu en cours, s'il y en a un.
     pub game: Mutex<Option<String>>,
+    /// Derniers programmes passés au premier plan, le plus récent d'abord.
+    recent: Mutex<Vec<String>>,
     cooling_rev: AtomicU64,
     /// Vrai quand la fenêtre est visible.
     pub watched: AtomicBool,
@@ -104,9 +108,12 @@ impl Engine {
                 .collect(),
             sensors: Mutex::default(),
             case: CaseFans::default(),
-            history: Mutex::default(),
+            history: Mutex::new(History::load()),
+            troubles: Mutex::default(),
+            blink: Mutex::default(),
             away: AtomicBool::new(false),
             game: Mutex::default(),
+            recent: Mutex::default(),
             cooling_rev: AtomicU64::new(1),
             watched: AtomicBool::new(false),
             quit: AtomicBool::new(false),
@@ -176,17 +183,70 @@ impl Engine {
         self.game.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
-    pub fn history(&self) -> Vec<Sample> {
-        self.history.lock().unwrap_or_else(|e| e.into_inner()).iter().copied().collect()
+    pub fn recent_programs(&self) -> Vec<String> {
+        self.recent.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    pub fn remember_program(&self, name: &str, keep: usize) {
+        const WINDOWS: [&str; 7] = ["lueur.exe", "explorer.exe", "searchhost.exe", "shellexperiencehost.exe", "startmenuexperiencehost.exe", "lockapp.exe", "applicationframehost.exe"];
+        if WINDOWS.contains(&name) {
+            return;
+        }
+        let mut list = self.recent.lock().unwrap_or_else(|e| e.into_inner());
+        list.retain(|n| n != name);
+        list.insert(0, name.into());
+        list.truncate(keep);
+    }
+
+    /// `span` : rang dans `history::STEPS`.
+    pub fn history(&self, span: usize) -> Vec<Cell> {
+        self.history.lock().unwrap_or_else(|e| e.into_inner()).span(span)
     }
 
     fn record(&self) {
-        let s = self.sensors();
+        let (s, now) = (self.sensors(), history::now());
         let mut h = self.history.lock().unwrap_or_else(|e| e.into_inner());
-        if h.len() >= HISTORY {
-            h.pop_front();
+        h.add(now, [s.cooling.map(|c| c.liquid), s.gpu, s.cpu]);
+        let text = h.due(now);
+        drop(h);
+        if let Some(text) = text {
+            // l'écriture ne doit pas faire attendre l'animation
+            std::thread::spawn(move || history::write(&text));
         }
-        h.push_back([s.cooling.map(|c| c.liquid), s.gpu, s.cpu].map(|v| v.unwrap_or(f32::NAN)));
+    }
+
+    pub fn save_history(&self) {
+        let text = self.history.lock().unwrap_or_else(|e| e.into_inner()).text();
+        text.iter().for_each(|t| history::write(t));
+    }
+
+    pub fn troubles(&self) -> Vec<String> {
+        self.troubles.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    pub fn set_troubles(&self, list: Vec<String>) {
+        *self.troubles.lock().unwrap_or_else(|e| e.into_inner()) = list;
+    }
+
+    /// Charge de la souris en %, et si elle est en cours.
+    pub fn battery(&self) -> Option<(u8, bool)> {
+        self.slots.iter().find_map(|s| s.state().battery)
+    }
+
+    /// Fait clignoter la souris en rouge, même lumières éteintes.
+    pub fn blink(&self) {
+        *self.blink.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+        self.refresh();
+    }
+
+    /// `Some(vrai)` pendant un éclat, `Some(faux)` entre deux.
+    fn blinking(&self) -> Option<bool> {
+        let mut at = self.blink.lock().unwrap_or_else(|e| e.into_inner());
+        let n = (at.as_ref()?.elapsed().as_millis() / BLINK.as_millis()) as u32;
+        if n >= BLINKS * 2 {
+            *at = None;
+        }
+        at.map(|_| n % 2 == 0)
     }
 
     pub fn refresh(&self) {
@@ -235,12 +295,12 @@ impl Engine {
                 self.record();
             }
             let clock = Clock { phase, heat: heat(self.sensors()) };
-            let mut any = false;
+            let (mut any, blink) = (false, self.blinking());
             for slot in &self.slots {
-                any |= self.render_slot(slot, &cfg, only.as_deref(), clock);
+                any |= self.render_slot(slot, &cfg, only.as_deref(), clock, blink.filter(|_| slot.driver.id == "mouse"));
             }
 
-            let animated = any && cfg.lights_on && effects::info(cfg.effect.kind).speed;
+            let animated = blink.is_some() || (any && cfg.lights_on && effects::info(cfg.effect.kind).speed);
             let wait = if animated { FRAME.saturating_sub(started.elapsed()) } else { Duration::from_millis(1000) };
             let mut dirty = self.dirty.lock().unwrap_or_else(|e| e.into_inner());
             if !*dirty && !wait.is_zero() {
@@ -250,7 +310,7 @@ impl Engine {
         }
     }
 
-    fn render_slot(&self, slot: &Slot, cfg: &Config, only: Option<&str>, clock: Clock) -> bool {
+    fn render_slot(&self, slot: &Slot, cfg: &Config, only: Option<&str>, clock: Clock, blink: Option<bool>) -> bool {
         let id = slot.driver.id;
         let dc = cfg.device(id);
         let (online, zones) = {
@@ -277,6 +337,9 @@ impl Engine {
                     _ => effects::sample(&cfg.effect, p, clock).scale(level),
                 });
             }
+        }
+        if let Some(on) = blink {
+            frame.fill(if on { Rgb::new(255, 0, 0) } else { Rgb::BLACK });
         }
         let mut s = slot.state();
         if *s.frame != frame && s.zones.len() == zones.len() {

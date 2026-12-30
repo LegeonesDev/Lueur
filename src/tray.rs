@@ -2,13 +2,14 @@
 //! clic ouvre l'app, un clic droit ouvre le menu.
 
 use crate::auto_ui::PROFILE_KEYS;
+use crate::command::{self, Command};
 use crate::engine::Engine;
 use crate::ui::{icon_pixels, push_status_text, App, Flyout, SETTINGS_PAGE};
 use crate::{journal, system, update, QUIT, SHOW};
 use slint::{ComponentHandle, PhysicalPosition, Timer, TimerMode};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-use std::sync::atomic::Ordering::Relaxed;
+use std::sync::atomic::{AtomicIsize, Ordering::Relaxed};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
@@ -76,6 +77,77 @@ pub fn quit() {
 
 pub fn changed() {
     send(Action::Changed);
+}
+
+#[repr(C)]
+struct NotifyIcon {
+    size: u32,
+    window: isize,
+    id: u32,
+    flags: u32,
+    message: u32,
+    icon: isize,
+    tip: [u16; 128],
+    state: u32,
+    mask: u32,
+    text: [u16; 256],
+    version: u32,
+    title: [u16; 64],
+    kind: u32,
+    guid: [u8; 16],
+    large: isize,
+}
+
+#[link(name = "shell32")]
+extern "system" {
+    fn Shell_NotifyIconW(action: u32, data: *const NotifyIcon) -> i32;
+}
+
+/// Fenêtre de l'icône, pour lui faire porter les notifications.
+static WINDOW: AtomicIsize = AtomicIsize::new(0);
+
+fn modify(flags: u32, change: impl FnOnce(&mut NotifyIcon)) -> bool {
+    let mut n: NotifyIcon = unsafe { std::mem::zeroed() };
+    (n.size, n.window, n.flags) = (std::mem::size_of::<NotifyIcon>() as u32, WINDOW.load(Relaxed), flags);
+    change(&mut n);
+    // tray-icon ne donne pas le numéro de l'icône : le premier est 1
+    n.window != 0 && (0..4).any(|id| {
+        n.id = id;
+        unsafe { Shell_NotifyIconW(1, &n) != 0 }
+    })
+}
+
+fn fill(to: &mut [u16], text: &str) {
+    let mut end = 0;
+    for c in text.chars() {
+        if end + c.len_utf16() >= to.len() {
+            break;
+        }
+        end += c.encode_utf16(&mut to[end..]).len();
+    }
+}
+
+/// Notification Windows, depuis n'importe quel fil.
+pub fn notify(title: &str, text: &str, critical: bool) {
+    const INFO: u32 = 0x10;
+    let shown = modify(INFO, |n| {
+        fill(&mut n.title, title);
+        fill(&mut n.text, text);
+        n.kind = if critical { 3 } else { 2 };
+    });
+    if !shown {
+        journal::log("notification refusée par Windows");
+    }
+    // pendant un jeu, Windows range les notifications sans les montrer
+    if critical {
+        system::alarm();
+    }
+}
+
+/// Texte au survol de l'icône.
+pub fn tip(text: &str) {
+    const TIP: u32 = 4;
+    modify(TIP, |n| fill(&mut n.tip, text));
 }
 
 struct Panel {
@@ -204,6 +276,7 @@ pub fn start(app: &App, engine: &Arc<Engine>, show: impl Fn() + 'static, lights:
     MENU.set(Some(MenuState { profiles, lights: lights_item.clone(), shown: vec![] }));
     let icon = Icon::from_rgba(icon_pixels(32), 32, 32)?;
     let tray = TrayIconBuilder::new().with_menu(Box::new(menu)).with_menu_on_left_click(false).with_tooltip("Lueur").with_icon(icon).build()?;
+    WINDOW.store(tray.window_handle() as isize, Relaxed);
 
     let (panel, weak) = (Panel::new(app, engine)?, app.as_weak());
     ACTIONS.set(Some(Box::new(move |action| match action {
@@ -250,6 +323,14 @@ pub fn start(app: &App, engine: &Arc<Engine>, show: impl Fn() + 'static, lights:
             send(Action::Quit)
         }
     })));
+    let e = engine.clone();
+    std::thread::spawn(move || {
+        command::listen(|c| match c {
+            Command::Profile(name) => e.config().profiles.iter().position(|p| p.name == name).into_iter().for_each(|i| send(Action::Profile(i as i32))),
+            Command::Lights(on) if on == Some(e.config().lights_on) => {}
+            Command::Lights(_) => send(Action::Lights),
+        })
+    });
     let doubled = std::sync::Mutex::new(None::<Instant>);
     TrayIconEvent::set_event_handler(Some(move |ev| {
         let mut doubled = doubled.lock().unwrap_or_else(|e| e.into_inner());
@@ -276,4 +357,19 @@ pub fn start(app: &App, engine: &Arc<Engine>, show: impl Fn() + 'static, lights:
         });
     }
     Ok(tray)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn notification_layout() {
+        assert_eq!(std::mem::size_of::<NotifyIcon>(), 976);
+        let mut t = [0u16; 4];
+        fill(&mut t, "éé🔋");
+        assert_eq!(t, [233, 233, 0, 0], "jamais un caractère coupé en deux");
+        fill(&mut t, "abcdef");
+        assert_eq!(t[3], 0);
+    }
 }

@@ -6,7 +6,7 @@ use crate::effects::{self, Kind};
 use crate::devices::openrgb;
 use crate::engine::{zone_hidden, zone_name, zone_rect, Engine, Focus, CANVAS};
 use crate::types::Rgb;
-use crate::{airflow::Sim, airflow_ui, auto, auto_ui, chart_ui, hotkeys, journal, share, system, tray, update};
+use crate::{airflow::Sim, airflow_ui, alerts, auto, auto_ui, chart_ui, hotkeys, journal, share, system, tray, update};
 use slint::{Color, ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, Timer, TimerMode, VecModel};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -169,6 +169,10 @@ pub fn run(engine: Arc<Engine>, arg: &str) -> Result<(), Box<dyn std::error::Err
         std::thread::spawn(move || auto::run(&engine, tray::changed));
     }
     {
+        let engine = engine.clone();
+        std::thread::spawn(move || alerts::run(&engine, tray::changed));
+    }
+    {
         let (engine, arg) = (engine.clone(), arg.to_string());
         std::thread::spawn(move || update::run(&engine, &arg));
     }
@@ -250,10 +254,12 @@ pub fn push_status_text(app: &App, engine: &Engine) {
     let dash = || slint::SharedString::from("–");
     app.set_gpu(s.gpu.map_or_else(dash, |t| format!("{t:.0}").into()));
     app.set_cpu(s.cpu.map_or_else(dash, |t| format!("{t:.0}").into()));
-    let battery = engine.slots.iter().find_map(|s| s.state().battery);
+    let battery = engine.battery();
+    app.set_battery_level(battery.map_or(-1, |b| b.0 as i32));
+    app.set_battery_low(battery.is_some_and(|(n, charging)| !charging && n <= engine.config().alerts.battery.max(10)));
+    app.set_trouble(engine.troubles().join("\n").into());
     app.set_battery(battery.map_or(String::new(), |(b, charging)| format!("{b} %{}", if charging { ", en charge" } else { "" })).into());
     if let Some(c) = s.cooling {
-        app.set_emergency(c.emergency);
         app.set_liquid(format!("{:.1}", c.liquid).replace('.', ",").into());
         app.set_pump_rpm(c.pump.0.to_string().into());
         app.set_pump_duty(format!("{} %", c.pump.1).into());
@@ -331,6 +337,7 @@ fn push_status(app: &App, engine: &Engine, zones: &VecModel<ZoneItem>, devices: 
     if app.get_page() == SETTINGS_PAGE {
         app.set_lights_key(auto_ui::key_label(cfg.lights_hotkey).into());
         app.set_game(engine.game().unwrap_or_default().into());
+        auto_ui::push_recent(app, engine);
         app.set_conflicts(system::conflicts(cfg.openrgb).into());
         app.set_dynamic_lighting(system::dynamic_lighting());
     }
@@ -669,6 +676,10 @@ fn push_profiles(app: &App, engine: &Engine) {
                 hotkey: auto_ui::key_label(p.hotkey).into(),
             })
             .collect();
+    airflow_ui::sync(app.get_profile_names(), items.iter().map(|p| p.name.clone()).collect(), |m| app.set_profile_names(m));
+    let example = cfg.profiles.first().map_or("Nom", |p| p.name.as_str());
+    let exe = std::env::current_exe().unwrap_or_default();
+    app.set_command_line(format!("\"{}\" --profil \"{example}\"", exe.display()).into());
     tray::sync_menu(cfg.lights_on, items.iter().map(|p| (p.name.to_string(), p.active)).collect());
     let shown = app.get_profiles();
     let Some(list) = shown.as_any().downcast_ref::<VecModel<ProfileItem>>() else { return };
