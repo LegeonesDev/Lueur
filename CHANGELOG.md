@@ -2,6 +2,11 @@
 
 Chaque version publiée a sa section : `scripts/publier.ps1` en tire les notes affichées dans Lueur et sur le site.
 
+## 0.8.1
+
+- Effets : plus de petite barre de défilement avec deux couleurs.
+- Le site a changé : un PC à essayer sur la page, chaque fonction expliquée, et un sondage pour choisir les prochains appareils gérés.
+
 ## 0.8.0
 
 - Interface revue : icônes, choix groupés, pages rangées autrement et mieux remplies.

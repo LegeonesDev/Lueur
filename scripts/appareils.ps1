@@ -4,5 +4,5 @@
 param([switch]$Json, [string]$Serveur = 'legeones-vps')
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $format = if ($Json) { 'json' } else { '' }
-& "$env:SystemRoot\System32\OpenSSH\ssh.exe" $Serveur "cd ~/lueur && docker compose exec -T collecte python -I /app/serveur.py liste $format"
+& "$env:SystemRoot\System32\OpenSSH\ssh.exe" $Serveur "docker exec `$(docker ps -q --filter label=com.docker.compose.service=collecte) python -I /app/serveur.py liste $format"
 exit $LASTEXITCODE

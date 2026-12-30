@@ -104,7 +104,7 @@ Pour couvrir un modèle signalé :
 - Les messages gardés en mémoire (appareils, assistant, calibrage) restent en français et sont traduits à l'affichage par `lang::show`, morceau par morceau. Un test échoue si un morceau n'existe plus dans le code. Le journal reste en français.
 - Un nouveau texte de `ui/` s'écrit `@tr("…")`, avec sa ligne dans le fichier `.po` : un test refuse les textes sans traduction et les traductions inutiles.
 - Dans l'interface, `Pill { active }` est l'action principale, `chosen` un choix en cours et `Segments` un choix parmi plusieurs. `Bar` et `NumberField` remplacent le curseur de Slint : la valeur se tape, et un écart part du milieu.
-- Les notes de version s'écrivent dans `CHANGELOG.md` et `CHANGELOG.en.md` ; le site a `index.html` et `en.html`.
+- Les notes de version s'écrivent dans `CHANGELOG.md` et `CHANGELOG.en.md`  ; les textes du site sont dans `site/page.html`, sous la forme `[[français||anglais]]`.
 
 ## Conseils du flux d'air
 
@@ -115,15 +115,30 @@ Pour couvrir un modèle signalé :
 - `installer/lueur.iss` (Inno Setup) : installe dans `%LOCALAPPDATA%\Programs\Lueur`, sans droits administrateur. `lueur-ram.exe` et `installer-ram.ps1` vont dans son dossier `assistant` (bouton « Autoriser l'accès »).
 - `src/update.rs` : lit `https://lueur.legeones.fr/version.json` une fois par jour, télécharge l'installeur, vérifie sa signature (`src/signed.rs`), le lance sans fenêtre puis se ferme ; l'installeur relance Lueur, même en cas d'échec.
 - La signature Ed25519 couvre la version et le fichier. Clé publique : `assets/publication.pub`. Clé secrète : `%USERPROFILE%\.lueur\publication.cle`, jamais dans le dépôt. **Sans elle, les Lueur déjà installés refusent toute nouvelle version** : elle doit être sauvegardée ailleurs.
-- `site/` : page de téléchargement, collecte des modèles signalés et `docker-compose.yml` du VPS (`~/lueur`, derrière le Traefik de Coolify).
+- `site/` : voir « Le site » plus bas.
 - La licence GPL impose de proposer le code source avec le programme : chaque version est publiée avec son zip.
 
 Publier une version :
 
 1. Changer `version` dans `Cargo.toml`, écrire la section de `CHANGELOG.md`, enregistrer dans git.
-2. `scripts\publier.ps1` (avec `-SansEnvoi` pour tout préparer dans `target\site` sans mettre en ligne).
+2. `scripts\publier.ps1` (avec `-SansEnvoi` pour tout préparer dans `target\version` sans mettre en ligne).
+
+Le script envoie l'installeur et `version.json` sur le VPS, vérifie le téléchargement, pousse sur GitHub, puis fait déployer le site par Coolify.
 
 Essayer une mise à jour sans le site : `LUEUR_SITE=http://127.0.0.1:port` avant de lancer Lueur.
+
+## Le site
+
+Il est déployé par Coolify : projet « Lueur », branche `main` de ce dépôt, dossier `/site`, à partir de `docker-compose.yml`.
+
+- Service `site` : Caddy, et les pages fabriquées pendant la construction de l'image par `construire.py`, à partir de `page.html` et de `public/`.
+- Service `collecte` : `collecte/serveur.py`, qui compte les modèles signalés et les votes du sondage. Caddy lui passe `/api/`.
+- Hors des images, sur le VPS : `~/lueur/publication` (`version.json` et `telecharger/`) et `~/lueur/donnees` (la base).
+- Lueur lit `/version.json`, `/telecharger/` et `/api/appareils` : ces adresses ne doivent pas changer.
+
+Changer une page : modifier `site/`, pousser sur `main`, puis `scripts\deployer-site.ps1` ou le bouton « Redeploy » de Coolify. L'interface de Coolify est privée, donc GitHub ne peut pas le prévenir : un push seul ne déploie rien.
+
+La démonstration de la page reprend les formules de `src/effects.rs` dans `public/lueur.js` : les changer ensemble. Les réponses du sondage sont dans `lueur.js` et `serveur.py`. Les chiffres de Steam sont dans `construire.py` et la phrase qui les commente dans `page.html`.
 
 ## Règles à garder
 

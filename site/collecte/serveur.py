@@ -1,7 +1,8 @@
-"""Reçoit les modèles signalés par Lueur (src/share.rs) et les compte.
+"""Compte les modèles signalés par Lueur (src/share.rs) et les votes du site.
 
 Aucune adresse IP, date précise ou identifiant de PC n'est gardé : une ligne par
-modèle, avec le nombre de signalements. Bibliothèque standard seulement.
+modèle ou par réponse, avec un nombre. L'adresse ne sert qu'à freiner les abus, en
+mémoire, quelques minutes. Bibliothèque standard seulement.
 
     python serveur.py                écoute sur le port 8080
     python serveur.py liste [json]   affiche les modèles, les plus signalés d'abord
@@ -11,12 +12,26 @@ import os
 import re
 import sqlite3
 import sys
+import threading
+import time
+from collections import deque
 from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 BASE = os.environ.get("BASE", "/donnees/appareils.db")
 TAILLE = 64 * 1024
 MODELES = 5000  # au-delà, on ne garde plus de nouveaux modèles
+# réponses acceptées : rien d'autre n'entre dans la base ni ne sort sur la page
+MARQUES = ("ASRock ASUS Arctic Corsair G.Skill Gigabyte HyperX Keychron Kingston Logitech MSI NZXT Razer SteelSeries Thermaltake".split()
+           + ["be quiet!", "Cooler Master", "Lian Li"])
+QUESTIONS = {
+    "marques": set(MARQUES) | {"autre"},
+    "carte": {"ASRock", "ASUS", "Gigabyte", "MSI", "autre"},
+    "logiciel": {"iCUE", "SignalRGB", "Armoury Crate", "Synapse", "G HUB", "MSI Center", "CAM", "OpenRGB", "autre", "aucun"},
+}
+UNIQUES = {"carte", "logiciel"}
+# par adresse : nombre d'envois permis, et sur combien de secondes
+FREINS = {"/api/appareils": (6, 60), "/api/vote": (5, 3600)}
 BUS = re.compile(r"(?:[0-9a-f]{4}:[0-9a-f]{4}|I2C 0x[0-9a-f]{0,2})")
 
 
@@ -26,6 +41,7 @@ def base():
         "CREATE TABLE IF NOT EXISTS appareils (cle TEXT PRIMARY KEY, modele TEXT NOT NULL,"
         " nombre INTEGER NOT NULL, premier TEXT NOT NULL, dernier TEXT NOT NULL)"
     )
+    c.execute("CREATE TABLE IF NOT EXISTS votes (question TEXT, choix TEXT, nombre INTEGER NOT NULL, PRIMARY KEY (question, choix))")
     return c
 
 
@@ -79,10 +95,76 @@ def enregistrer(recu):
         c.close()
 
 
+def voter(recu):
+    """Un vote : une liste par question. « votes » / « total » compte les votants."""
+    if not isinstance(recu, dict) or not recu or not set(recu) <= set(QUESTIONS):
+        raise ValueError("vote")
+    choix = [("votes", "total")]
+    for question, reponses in recu.items():
+        reponses = set(map(texte, liste(reponses)))
+        if not reponses or not reponses <= QUESTIONS[question] or (question in UNIQUES and len(reponses) > 1):
+            raise ValueError("vote")
+        choix += [(question, r) for r in reponses]
+    c = base()
+    try:
+        with c:
+            c.executemany("INSERT INTO votes VALUES (?, ?, 1) ON CONFLICT DO UPDATE SET nombre = nombre + 1", choix)
+    finally:
+        c.close()
+
+
+def marque(vendeur, nom):
+    """Marque connue, ou « autre » : le texte reçu n'est jamais montré sur le site."""
+    lu = f"{vendeur} {nom}".lower()
+    return next((m for m in MARQUES if m.lower() in lu), "autre")
+
+
+def statistiques():
+    c = base()
+    try:
+        votes = {q: {} for q in QUESTIONS}
+        total = 0
+        for question, choix, nombre in c.execute("SELECT question, choix, nombre FROM votes"):
+            if question == "votes":
+                total = nombre
+            elif choix in QUESTIONS.get(question, ()):
+                votes[question][choix] = nombre
+        signales = {}
+        for m, nombre in c.execute("SELECT modele, nombre FROM appareils"):
+            m = json.loads(m)
+            nom = marque(m["vendor"], m["name"])
+            signales[nom] = signales.get(nom, 0) + nombre
+    finally:
+        c.close()
+    return {"votants": total, "votes": votes, "signales": signales}
+
+
+class Frein:
+    """Limite les envois d'une même adresse, sans rien écrire."""
+
+    def __init__(self):
+        self.vus, self.verrou = {}, threading.Lock()
+
+    def passe(self, chemin, adresse):
+        permis, duree = FREINS[chemin]
+        maintenant = time.monotonic()
+        with self.verrou:
+            if len(self.vus) > 10000:
+                self.vus.clear()
+            file = self.vus.setdefault((chemin, adresse), deque())
+            while file and maintenant - file[0] > duree:
+                file.popleft()
+            if len(file) >= permis:
+                return False
+            file.append(maintenant)
+            return True
+
+
 class Reponse(BaseHTTPRequestHandler):
     timeout = 10
     server_version = "Lueur"
     sys_version = ""
+    frein = Frein()
 
     def fin(self, code):
         self.send_response(code)
@@ -90,10 +172,18 @@ class Reponse(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self):
-        self.fin(200 if self.path == "/sante" else 404)
+        if self.path != "/api/stats":
+            return self.fin(200 if self.path == "/sante" else 404)
+        corps = json.dumps(statistiques(), ensure_ascii=False).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(corps)))
+        self.send_header("Cache-Control", "max-age=30")
+        self.end_headers()
+        self.wfile.write(corps)
 
     def do_POST(self):
-        if self.path != "/api/appareils":
+        if self.path not in FREINS:
             return self.fin(404)
         try:
             taille = int(self.headers.get("Content-Length", ""))
@@ -102,7 +192,11 @@ class Reponse(BaseHTTPRequestHandler):
         if not 0 < taille <= TAILLE:
             return self.fin(413)
         try:
-            enregistrer(json.loads(self.rfile.read(taille)))
+            recu = json.loads(self.rfile.read(taille))
+            # l'adresse vient de Traefik, seul chemin jusqu'ici
+            if not self.frein.passe(self.path, self.headers.get("X-Real-Ip", self.client_address[0])):
+                return self.fin(429)
+            (voter if self.path == "/api/vote" else enregistrer)(recu)
         except (ValueError, KeyError, TypeError, RecursionError):
             return self.fin(400)
         self.fin(204)
@@ -133,4 +227,4 @@ if __name__ == "__main__":
         afficher(sys.argv[2:] == ["json"])
     else:
         base().close()
-        ThreadingHTTPServer(("0.0.0.0", int(os.environ.get("PORT", "8080"))), Reponse).serve_forever()
+        ThreadingHTTPServer((os.environ.get("ADRESSE", "0.0.0.0"), int(os.environ.get("PORT", "8080"))), Reponse).serve_forever()

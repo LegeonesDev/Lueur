@@ -2,6 +2,11 @@
 
 English release notes, shown in Lueur and on the site. The French ones, with older versions, are in CHANGELOG.md.
 
+## 0.8.1
+
+- Effects: no more small scrollbar with two colours.
+- New website: a PC to try on the page, every feature explained, and a poll to choose the next supported devices.
+
 ## 0.8.0
 
 - Redesigned interface: icons, grouped choices, pages better arranged and better filled.

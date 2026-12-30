@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="[[fr||en]]">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>[[Lueur : lumières RGB et refroidissement du PC, dans une seule application||Lueur: RGB lights and PC cooling in one small app]]</title>
+<meta name="description" content="[[Une application Windows libre et légère qui règle les lumières RGB, les ventilateurs et la pompe ensemble. Essaie-la sur cette page.||A free, open source and lightweight Windows app that sets RGB lights, fans and pump together. Try it on this page.]]">
+<meta name="theme-color" content="#0b0c0f">
+<meta property="og:title" content="Lueur">
+<meta property="og:description" content="[[Règle les lumières. Retrouve le silence.||Set the lights. Get the silence back.]]">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://lueur.legeones.fr/images/partage-[[fr||en]].png">
+<link rel="canonical" href="https://lueur.legeones.fr/[[||en.html]]">
+<link rel="alternate" hreflang="fr" href="https://lueur.legeones.fr/index.html">
+<link rel="alternate" hreflang="en" href="https://lueur.legeones.fr/en.html">
+<link rel="icon" href="/icone.png">
+<link rel="preload" href="/police.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script src="/lueur.js" defer></script>
+</head>
+<body>
+{{$v := readFile "/publication/version.json" | fromJson}}{{$setup := printf "/telecharger/Lueur-Setup-%s.exe" $v.version}}{{$taille := divf $v.size 1048576 | printf "%.1f"}}
+<a class="saut" href="#fonctions">[[Aller au contenu||Skip to content]]</a>
+<header class="tete">
+  <a class="logo" href="#haut"><img src="/icone.png" alt="" width="28" height="28">Lueur</a>
+  <nav aria-label="[[Sections||Sections]]">
+    <a href="#fonctions">[[Fonctions||Features]]</a>
+    <a href="#appareils">[[Appareils||Devices]]</a>
+    <a href="#chiffres">[[Chiffres||Numbers]]</a>
+    <a href="#installer">[[Installer||Install]]</a>
+  </nav>
+  <a class="langue" href="[[/en.html||/index.html]]" lang="[[en||fr]]" hreflang="[[en||fr]]">[[English||Français]]</a>
+  <a class="bouton petit" href="{{$setup}}">[[Télécharger||Download]]</a>
+</header>
+
+<main id="haut">
+  <section class="accueil">
+    <h1>[[Règle les lumières.<br>Retrouve le silence.||Set the lights.<br>Get the silence back.]]</h1>
+    <div class="promesse">
+      <p>[[Lueur remplace iCUE et les autres par une seule petite application Windows. Lumières, ventilateurs et pompe changent ensemble, d'un clic ou tout seuls quand un jeu démarre.||Lueur replaces iCUE and the rest with one small Windows app. Lights, fans and pump change together, in one click or by themselves when a game starts.]]</p>
+      <p><a class="bouton" href="{{$setup}}">[[Télécharger Lueur||Download Lueur]] {{$v.version}}</a></p>
+      <p class="discret">[[Gratuit et libre · Windows 10 et 11 · {{$taille | replace "." ","}} Mo||Free and open source · Windows 10 and 11 · {{$taille}} MB]]</p>
+    </div>
+  </section>
+
+  <section class="demo" aria-label="[[Démonstration||Demo]]">
+    <div class="scene" id="scene">
+      <canvas id="toile" role="img" aria-label="[[Dessin d'un PC : boîtier avec ventilateurs, pompe, mémoire et carte graphique, clavier et souris, tous éclairés par le même effet.||Drawing of a PC: case with fans, pump, memory and graphics card, keyboard and mouse, all lit by the same effect.]]"></canvas>
+      <div class="ecran" id="ecran">
+        <p class="etat" id="etat" aria-live="polite">[[Profil Bureau||Desk profile]]</p>
+        <dl>
+          <div><dt>[[Liquide||Coolant]]</dt><dd><b id="degres">31</b> °C</dd></div>
+          <div><dt>[[Ventilateurs||Fans]]</dt><dd><b id="tours">580</b> [[tr/min||rpm]]</dd></div>
+        </dl>
+        <canvas id="courbe" aria-hidden="true"></canvas>
+      </div>
+      <p class="astuce" id="astuce">[[Attrape un ventilateur ou le clavier : l'effet suit sa place.||Grab a fan or the keyboard: the effect follows its position.]]</p>
+      <button class="lien" id="ranger" hidden>[[Tout remettre en place||Put everything back]]</button>
+    </div>
+    <div class="commandes" id="commandes" hidden>
+      <div class="rang">
+        <button class="bouton clair" id="jeu" aria-pressed="false">[[Lancer un jeu||Start a game]]</button>
+        <div class="choix" role="group" aria-label="[[Profil||Profile]]" id="profils">
+          <button data-profil="gaming">Gaming</button><button data-profil="bureau" aria-pressed="true">[[Bureau||Desk]]</button><button data-profil="nuit">[[Nuit||Night]]</button>
+        </div>
+      </div>
+      <div class="rang">
+        <span class="titre" id="t-effet">[[Effet||Effect]]</span>
+        <div class="choix effets" role="group" aria-labelledby="t-effet" id="effets">
+          <button data-effet="aurore" aria-pressed="true">[[Aurore||Aurora]]</button><button data-effet="arc">[[Arc-en-ciel||Rainbow]]</button><button data-effet="vague">[[Vague||Wave]]</button><button data-effet="comete">[[Comète||Comet]]</button><button data-effet="feu">[[Feu||Fire]]</button><button data-effet="etincelles">[[Étincelles||Sparkles]]</button><button data-effet="respiration">[[Respiration||Breathing]]</button><button data-effet="fixe">[[Couleur fixe||Solid colour]]</button><button data-effet="temperature">[[Température||Temperature]]</button>
+        </div>
+        <label class="couleur"><input type="color" id="c1" value="#28e6a0"><span class="cache">[[Première couleur||First colour]]</span></label>
+        <label class="couleur"><input type="color" id="c2" value="#7832ff"><span class="cache">[[Seconde couleur||Second colour]]</span></label>
+      </div>
+      <div class="rang">
+        <span class="titre" id="t-modes">[[Ventilateurs||Fans]]</span>
+        <div class="choix" role="group" aria-labelledby="t-modes" id="modes">
+          <button data-mode="silencieux" aria-pressed="true">[[Silencieux||Quiet]]</button><button data-mode="equilibre">[[Équilibré||Balanced]]</button><button data-mode="performance">Performance</button><button data-mode="cible">[[Cible||Target]]</button>
+        </div>
+        <label class="cible" id="cible" hidden><input type="range" min="33" max="44" value="40" id="visee" aria-label="[[Température à tenir||Temperature to hold]]"><output id="vise">40 °C</output></label>
+        <button class="lien" id="ecouter" aria-pressed="false">[[Écouter le bruit||Hear the noise]]</button>
+      </div>
+      <p class="discret">[[Les effets sont ceux de Lueur. Le refroidissement est une simulation, en accéléré.||The effects are Lueur's own. The cooling is a simulation, sped up.]]</p>
+    </div>
+  </section>
+
+  <section id="fonctions">
+    <h2>[[Ce que Lueur fait pour toi||What Lueur does for you]]</h2>
+    <div class="fonctions" id="onglets">
+      <article id="f-cible">
+        <h3>[[Température cible||Target temperature]]</h3>
+        <div class="texte">
+          <p class="phrase">[[Tu donnes la température, Lueur trouve le silence.||You pick the temperature, Lueur finds the silence.]]</p>
+          <p>[[Choisis par exemple 36 °C pour le liquide et 68 °C pour la carte graphique. Lueur ralentit les ventilateurs tant qu'il y a de la marge et les relance juste assez quand ça chauffe. Plus besoin de dessiner des courbes au hasard.||Choose 36 °C for the coolant and 68 °C for the graphics card, for instance. Lueur slows the fans while there is headroom and speeds them up just enough when things heat up. No more guessing at curves.]]</p>
+          <p>[[Le calibrage mesure la vitesse réelle de chaque ventilateur, et tu peux lui faire sauter la plage où il ronfle.||Calibration measures the real speed of each fan, and you can have it skip the range where it hums.]]</p>
+          <p class="avec">[[Avec le Corsair H115i RGB Platinum et les cartes mères MSI MPG X570 reconnues.||With the Corsair H115i RGB Platinum and the supported MSI MPG X570 motherboards.]]</p>
+        </div>
+        <img src="/images/[[fr||en]]-cible.webp" alt="[[Page Refroidissement en mode Cible, liquide à 36 °C et carte graphique à 68 °C||Cooling page in Target mode, coolant at 36 °C and graphics card at 68 °C]]" width="1590" height="1050">
+      </article>
+      <article id="f-flux">
+        <h3>[[Flux d'air||Airflow]]</h3>
+        <div class="texte">
+          <p class="phrase">[[Vois l'air traverser ton boîtier.||See the air move through your case.]]</p>
+          <p>[[Place tes ventilateurs sur le schéma. Lueur dessine le chemin de l'air selon leur sens, leur taille et leur vitesse, et te dit si la pression est positive ou négative.||Place your fans on the diagram. Lueur draws the path of the air from their direction, size and speed, and tells you whether pressure is positive or negative.]]</p>
+          <p>[[Il signale un ventilateur à contre-sens ou une sortie qui manque, et propose le réglage à appliquer d'un clic. C'est une estimation, pas une mesure de débit.||It points out a fan blowing the wrong way or a missing exhaust, and offers the fix in one click. It is an estimate, not a flow measurement.]]</p>
+        </div>
+        <img src="/images/[[fr||en]]-flux.webp" alt="[[Schéma du boîtier avec des filets d'air bleus et orange||Case diagram with blue and orange air streams]]" width="1590" height="1050" loading="lazy">
+      </article>
+      <article id="f-auto">
+        <h3>[[Profils automatiques||Automatic profiles]]</h3>
+        <div class="texte">
+          <p class="phrase">[[Lance ton jeu, le PC suit.||Start your game, the PC follows.]]</p>
+          <p>[[Les jeux Steam, Epic, EA, Xbox et Riot sont reconnus. Tu peux donner un profil à tous les jeux, un autre à un logiciel précis, et un dernier à la nuit, de 23 h à 8 h.||Steam, Epic, EA, Xbox and Riot games are recognised. Give one profile to all games, another to a specific program, and one more to the night, from 11 pm to 8 am.]]</p>
+          <p>[[Quand le programme se ferme, tes réglages d'avant reviennent.||When the program closes, your previous settings come back.]]</p>
+        </div>
+        <img src="/images/[[fr||en]]-auto.webp" alt="[[Page des profils automatiques, avec un profil pour les jeux et un horaire de nuit||Automatic profiles page, with a profile for games and a night schedule]]" width="1590" height="1050" loading="lazy">
+      </article>
+      <article id="f-profils">
+        <h3>[[Profils||Profiles]]</h3>
+        <div class="texte">
+          <p class="phrase">[[Une ambiance entière en un clic.||A whole mood in one click.]]</p>
+          <p>[[Un profil garde l'effet, les couleurs, la luminosité, les ventilateurs, la pompe et même le DPI de la souris. Il s'active dans la fenêtre, depuis l'icône près de l'horloge, par un raccourci clavier ou avec un Stream Deck.||A profile keeps the effect, colours, brightness, fans, pump and even the mouse DPI. Switch from the window, the icon next to the clock, a keyboard shortcut or a Stream Deck.]]</p>
+          <p>[[Tu as changé un réglage ? Garde-le dans le profil ou annule, depuis n'importe quelle page.||Changed a setting? Keep it in the profile or undo it, from any page.]]</p>
+        </div>
+        <img src="/images/[[fr||en]]-profils.webp" alt="[[Page Profils avec Gaming, Bureau et Full black||Profiles page with Gaming, Desk and Full black]]" width="1590" height="1050" loading="lazy">
+      </article>
+      <article id="f-effets">
+        <h3>[[Effets||Effects]]</h3>
+        <div class="texte">
+          <p class="phrase">[[Dix effets, sur tout le PC à la fois.||Ten effects, across the whole PC.]]</p>
+          <p>[[Une vague part des ventilateurs, traverse la mémoire et finit sur la souris. Règle les couleurs, la vitesse, la largeur et la direction, avec un aperçu en direct.||A wave leaves the fans, crosses the memory and ends on the mouse. Set colours, speed, width and direction, with a live preview.]]</p>
+          <p>[[L'effet Température passe du bleu au rouge quand le PC chauffe.||The Temperature effect goes from blue to red as the PC heats up.]]</p>
+        </div>
+        <img src="/images/[[fr||en]]-effets.webp" alt="[[Page Effets avec l'aurore en vert et violet||Effects page with a green and purple aurora]]" width="1590" height="1050" loading="lazy">
+      </article>
+      <article id="f-disposition">
+        <h3>[[Disposition||Layout]]</h3>
+        <div class="texte">
+          <p class="phrase">[[Range les éléments comme sur ton bureau.||Arrange things the way they sit on your desk.]]</p>
+          <p>[[C'est ce que tu viens d'essayer plus haut : chaque ventilateur, barrette ou touche prend la lumière de sa vraie place. Les éléments s'alignent entre eux et se déplacent aussi aux flèches du clavier.||It is what you just tried above: every fan, memory stick and key takes the light of its real position. Items snap to each other and also move with the arrow keys.]]</p>
+          <p>[[L'élément choisi s'allume en vrai, pour savoir lequel tu déplaces.||The selected item lights up for real, so you know which one you are moving.]]</p>
+        </div>
+        <img src="/images/[[fr||en]]-disposition.webp" alt="[[Plan des ventilateurs, de la pompe, du clavier et de la souris||Map of the fans, pump, keyboard and mouse]]" width="1590" height="1050" loading="lazy">
+      </article>
+      <article id="f-courbes">
+        <h3>[[Courbes||Curves]]</h3>
+        <div class="texte">
+          <p class="phrase">[[Pour garder la main sur chaque ventilateur.||For full control of every fan.]]</p>
+          <p>[[Trois courbes prêtes, ou la tienne, à dessiner point par point. Chaque prise a son écart : un ventilateur trop bruyant tourne 10 % moins vite que les autres.||Three ready-made curves, or your own, drawn point by point. Each header has its own offset: a noisy fan can run 10% slower than the others.]]</p>
+          <p>[[Au-dessus de 55 °C, tout passe au maximum. Et si Lueur se ferme, la carte mère reprend ses ventilateurs.||Above 55 °C everything goes to maximum. And if Lueur closes, the motherboard takes its fans back.]]</p>
+          <p class="avec">[[Avec le Corsair H115i RGB Platinum et les cartes mères MSI MPG X570 reconnues.||With the Corsair H115i RGB Platinum and the supported MSI MPG X570 motherboards.]]</p>
+        </div>
+        <img src="/images/[[fr||en]]-refroidissement.webp" alt="[[Page Refroidissement avec la courbe du radiateur||Cooling page with the radiator curve]]" width="1590" height="1050" loading="lazy">
+      </article>
+      <article id="f-historique">
+        <h3>[[Historique et poussière||History and dust]]</h3>
+        <div class="texte">
+          <p class="phrase">[[Sache quand sortir la bombe à air.||Know when it is time to dust.]]</p>
+          <p>[[Lueur garde les températures d'une heure, d'un jour et d'un mois. Il compare des moments semblables et te prévient si le PC chauffe plus qu'avant à effort égal, ou si un ventilateur ralentit.||Lueur keeps temperatures for an hour, a day and a month. It compares similar moments and tells you if the PC runs hotter than before for the same work, or if a fan is slowing down.]]</p>
+          <p>[[Si la pompe ou un ventilateur s'arrête, tu le sais tout de suite, même en jeu.||If the pump or a fan stops, you know at once, even in a game.]]</p>
+        </div>
+        <img src="/images/[[fr||en]]-historique.webp" alt="[[Historique des températures du liquide, de la carte graphique et du processeur||Temperature history of the coolant, graphics card and processor]]" width="1590" height="1050" loading="lazy">
+      </article>
+      <article id="f-couleurs">
+        <h3>[[Couleurs accordées||Matching colours]]</h3>
+        <div class="texte">
+          <p class="phrase">[[Le même rouge partout.||The same red everywhere.]]</p>
+          <p>[[D'une marque à l'autre, les LED ne rendent pas la même couleur. Lueur les corrige appareil par appareil, avec une couleur témoin affichée sur tous à la fois pour comparer à l'œil.||LEDs do not show colours the same way from one brand to the next. Lueur corrects them device by device, with a test colour shown on all of them so you can compare by eye.]]</p>
+          <p>[[La luminosité se règle aussi séparément.||Brightness is set separately too.]]</p>
+        </div>
+        <img src="/images/[[fr||en]]-appareils.webp" alt="[[Liste des appareils avec leur luminosité et leurs couleurs||Device list with brightness and colours]]" width="1590" height="1050" loading="lazy">
+      </article>
+    </div>
+
+    <h3 class="aussi">[[Et aussi||And also]]</h3>
+    <ul class="petites">
+      <li><b>[[Batterie de la souris||Mouse battery]]</b> [[Visible dans la fenêtre, avec un avis quand elle baisse.||Shown in the window, with a notice when it runs low.]]</li>
+      <li><b>[[Noir quand tu pars||Dark when you leave]]</b> [[Les lumières s'éteignent quand la session est verrouillée ou inactive.||Lights turn off when the session is locked or idle.]]</li>
+      <li><b>[[Panneau rapide||Quick panel]]</b> [[Un clic sur l'icône près de l'horloge pour changer de profil sans ouvrir la fenêtre.||Click the icon next to the clock to switch profile without opening the window.]]</li>
+      <li><b>[[Raccourcis et commandes||Shortcuts and commands]]</b> [[Au clavier, dans un script ou sur un Stream Deck.||From the keyboard, a script or a Stream Deck.]]</li>
+      <li><b>[[Sauvegarde||Backup]]</b> [[Tous tes réglages dans un fichier, à reprendre sur un autre PC.||All your settings in one file, ready for another PC.]]</li>
+      <li><b>[[Mises à jour signées||Signed updates]]</b> [[Lueur vérifie chaque version avant de l'installer.||Lueur checks every version before installing it.]]</li>
+    </ul>
+  </section>
+
+  <section class="legere">
+    <h2>[[Petite, et sans surveillance||Small, and it minds its own business]]</h2>
+    <dl>
+      <div><dt>{{[[$taille | replace "." ","||$taille]]}} [[Mo||MB]]</dt><dd>[[à télécharger||to download]]</dd></div>
+      <div><dt>43 [[Mo||MB]]</dt><dd>[[de mémoire, fenêtre ouverte et lumières animées, mesurés sur notre PC||of memory with the window open and lights moving, measured on our PC]]</dd></div>
+      <div><dt>0</dt><dd>[[compte à créer, publicité ou mesure d'usage||accounts, ads or usage tracking]]</dd></div>
+    </dl>
+  </section>
+
+  <section id="appareils">
+    <h2>[[Ton matériel est-il reconnu ?||Is your hardware supported?]]</h2>
+    <p class="chapeau">[[Lueur pilote directement quelques modèles exacts. Pour les lumières de beaucoup d'autres, il passe par <a href="https://openrgb.org">OpenRGB</a>, un logiciel libre à installer en plus.||Lueur drives a few exact models directly. For the lights of many others it goes through <a href="https://openrgb.org">OpenRGB</a>, a free program to install alongside.]]</p>
+    <div class="recherche" id="recherche" hidden>
+      <label for="quoi">[[Marque ou modèle||Brand or model]]</label>
+      <input id="quoi" type="search" autocomplete="off" spellcheck="false" placeholder="[[Par exemple Razer, H115i, X570||For example Razer, H115i, X570]]">
+      <p id="verdict" aria-live="polite"></p>
+    </div>
+    <div class="materiel">
+      <div>
+        <h3>[[Pilotés par Lueur||Driven by Lueur]]</h3>
+        <ul class="modeles" id="modeles">
+          <li><b>Corsair H115i RGB Platinum</b><span>[[Lumières, pompe et ventilateurs||Lights, pump and fans]]</span></li>
+          <li data-aussi="ventilateur fan"><b>Corsair Lighting Node CORE</b><span>[[Lumières, jusqu'à six ventilateurs QL||Lights, up to six QL fans]]</span></li>
+          <li data-aussi="carte mere motherboard"><b>MSI MPG X570 Gaming Pro Carbon WiFi</b><span>[[Lumières et ventilateurs du boîtier||Lights and case fans]]</span></li>
+          <li data-aussi="carte graphique gpu nvidia geforce"><b>MSI RTX 3080 Gaming X Trio</b><span>[[Lumières et température||Lights and temperature]]</span></li>
+          <li data-aussi="ram memoire memory gskill"><b>G.Skill Trident Z RGB</b><span>[[Lumières, avec un processeur AMD||Lights, with an AMD processor]]</span></li>
+          <li data-aussi="souris mouse"><b>Logitech G502 X Plus</b><span>[[Lumières, batterie et DPI||Lights, battery and DPI]]</span></li>
+          <li data-aussi="clavier keyboard"><b>Keychron V6 Ultra 8K</b><span>[[Lumières, en USB||Lights, over USB]]</span></li>
+        </ul>
+      </div>
+      <div>
+        <h3>[[Lumières, avec OpenRGB||Lights, with OpenRGB]]</h3>
+        <ul class="marques" id="marques">{{MARQUES}}</ul>
+        <p class="discret">[[OpenRGB connaît des modèles de ces marques, pas tous. Lueur utilise ceux qui acceptent les couleurs en direct.||OpenRGB knows some models of these brands, not all of them. Lueur uses those that accept live colours.]]</p>
+      </div>
+    </div>
+    <div class="appel">
+      <h3>[[Prête-nous ta carte mère||Lend us your motherboard]]</h3>
+      <p>[[Les ventilateurs du boîtier ne sont pilotés que sur deux cartes, les MSI MPG X570 Gaming Pro Carbon WiFi et Gaming Plus. Sur une autre, une prise pourrait alimenter une pompe : nous ne l'ouvrons qu'après un essai avec quelqu'un qui l'a.||Case fans are only driven on two boards, the MSI MPG X570 Gaming Pro Carbon WiFi and Gaming Plus. On another one, a header could be feeding a pump, so we only enable it after testing with someone who owns it.]]</p>
+      <p><a class="bouton clair" href="https://github.com/LegeonesDev/Lueur/issues/new?title=[[Essayer%20ma%20carte%20m%C3%A8re||Testing%20my%20motherboard]]&amp;body=[[Carte%20m%C3%A8re%20%3A%20%0AVentilateurs%20branch%C3%A9s%20%3A%20%0ALogiciel%20utilis%C3%A9%20aujourd%27hui%20%3A%20||Motherboard%3A%20%0AFans%20connected%3A%20%0ASoftware%20used%20today%3A%20]]">[[Proposer ma carte sur GitHub||Offer my board on GitHub]]</a></p>
+    </div>
+  </section>
+
+  <section id="chiffres">
+    <h2>[[Sur quoi jouent les gens ?||What are people playing on?]]</h2>
+    <p class="chapeau">[[Le relevé de Steam aide à choisir la suite : 93 % des PC tournent sous Windows 10 ou 11, là où Lueur fonctionne, et près d'un processeur sur deux est un AMD.||Steam's survey helps decide what comes next: 93% of PCs run Windows 10 or 11, where Lueur works, and almost one processor in two is AMD.]]</p>
+    <div class="graphes">{{GRAPHES}}</div>
+    <p class="discret">[[Source : <a href="https://store.steampowered.com/hwsurvey/">relevé matériel de Steam</a>, novembre 2026. Processeurs : PC sous Windows.||Source: <a href="https://store.steampowered.com/hwsurvey/">Steam Hardware Survey</a>, November 2026. Processors: Windows PCs.]]</p>
+
+    <div class="sondage" id="sondage" hidden>
+      <div class="intro">
+        <h3>[[Et toi, tu as quoi ?||And what do you have?]]</h3>
+        <p>[[Les études sur les marques RGB se contredisent. Alors on demande. Tes réponses décident des prochains appareils gérés.||Studies about RGB brands contradict each other, so we ask. Your answers decide which devices come next.]]</p>
+        <p class="discret">[[Seuls des totaux sont gardés, sans adresse IP ni cookie.||Only totals are kept, no IP address and no cookie.]]</p>
+      </div>
+      <form id="vote">
+        <fieldset><legend>[[Tes marques||Your brands]]</legend><div class="cases" data-question="marques"></div></fieldset>
+        <fieldset><legend>[[Ta carte mère||Your motherboard]]</legend><div class="cases" data-question="carte"></div></fieldset>
+        <fieldset><legend>[[Ton logiciel actuel||Your current software]]</legend><div class="cases" data-question="logiciel"></div></fieldset>
+        <p class="envoi"><button class="bouton clair" type="submit">[[Envoyer mes réponses||Send my answers]]</button> <button class="lien" type="button" id="voir">[[Voir les résultats||See the results]]</button></p>
+        <p id="retour" role="status"></p>
+      </form>
+      <div class="resultats" id="resultats" hidden></div>
+    </div>
+  </section>
+
+  <section id="installer">
+    <h2>[[Installé en trois étapes||Installed in three steps]]</h2>
+    <ol class="etapes">
+      <li><b>[[Télécharge||Download]]</b><p><a href="{{$setup}}">Lueur-Setup-{{$v.version}}.exe</a>, {{[[$taille | replace "." ","||$taille]]}} [[Mo. Windows peut afficher « Windows a protégé votre ordinateur », car Lueur n'a pas de certificat payant : « Informations complémentaires », puis « Exécuter quand même ».||MB. Windows may say "Windows protected your PC" because Lueur has no paid certificate: click "More info", then "Run anyway".]]</p></li>
+      <li><b>[[Ferme les autres||Close the others]]</b><p>[[iCUE, SignalRGB et leurs semblables se battent pour les mêmes lumières. Ferme-les pendant que Lueur tourne.||iCUE, SignalRGB and the like fight over the same lights. Close them while Lueur is running.]]</p></li>
+      <li><b>[[Choisis un profil||Pick a profile]]</b><p>[[Les droits administrateur ne servent qu'une fois, pour la mémoire et les ventilateurs du boîtier. Les mises à jour se font ensuite dans Lueur.||Administrator rights are needed only once, for memory and case fans. Updates then happen inside Lueur.]]</p></li>
+    </ol>
+
+    <div class="deux">
+    <div>
+    <h3>[[Questions||Questions]]</h3>
+    <div class="questions">
+      <details><summary>[[Est-ce vraiment gratuit ?||Is it really free?]]</summary><p>[[Oui. Lueur est un logiciel libre, sous licence GPL 3. Son code est sur <a href="https://github.com/LegeonesDev/Lueur">GitHub</a>, et chaque version est publiée avec <a href="/telecharger/lueur-{{$v.version}}-sources.zip">ses sources</a>.||Yes. Lueur is free software under the GPL 3 licence. Its code is on <a href="https://github.com/LegeonesDev/Lueur">GitHub</a>, and every version is published with <a href="/telecharger/lueur-{{$v.version}}-sources.zip">its source</a>.]]</p></details>
+      <details><summary>[[Que se passe-t-il si Lueur plante ?||What if Lueur crashes?]]</summary><p>[[Le BIOS reprend les ventilateurs du boîtier en cinq secondes, et le H115i suit sa dernière courbe tout seul. Lueur ne descend jamais les ventilateurs du boîtier sous 30 %.||The BIOS takes the case fans back within five seconds, and the H115i follows its last curve by itself. Lueur never runs case fans below 30%.]]</p></details>
+      <details><summary>[[Peut-il abîmer mon matériel ?||Can it damage my hardware?]]</summary><p>[[Lueur n'écrit jamais dans la mémoire permanente des appareils et ne touche que les modèles qu'il connaît. Il reste fourni sans garantie, comme tout logiciel libre.||Lueur never writes to the permanent memory of devices and only touches models it knows. Like any free software, it still comes without warranty.]]</p></details>
+      <details><summary>[[Quelles données partent de mon PC ?||What data leaves my PC?]]</summary><p>[[Lueur vérifie une fois par jour s'il existe une mise à jour, et tu peux l'arrêter. Si tu l'acceptes, il signale aussi les modèles d'appareils qu'il ne gère pas encore, en te montrant tout avant. Ni nom ni numéro de série.||Lueur checks for an update once a day, and you can turn that off. If you agree, it also reports device models it does not support yet, showing you everything first. No name, no serial number.]]</p></details>
+      <details><summary>[[Faut-il OpenRGB ?||Do I need OpenRGB?]]</summary><p>[[Non, sauf pour les lumières d'appareils que Lueur ne pilote pas lui-même. L'option est dans la page Appareils, désactivée au départ.||No, except for the lights of devices Lueur does not drive itself. The option is on the Devices page, off by default.]]</p></details>
+    </div>
+
+    </div>
+    <div>
+    <h3>[[Nouveautés de la version||What's new in version]] {{$v.version}}</h3>
+    <ul class="notes">{{range $v.[[notes||notes_en]]}}<li>{{html . | replace " »" "&nbsp;»" | replace "« " "«&nbsp;" | replace " :" "&nbsp;:"}}</li>{{end}}</ul>
+    <p class="discret"><a href="https://github.com/LegeonesDev/Lueur/blob/main/CHANGELOG[[||.en]].md">[[Toutes les versions||All versions]]</a></p>
+    </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <p class="fin">[[Et maintenant, le silence.||And now, silence.]]</p>
+  <a class="bouton" href="{{$setup}}">[[Télécharger Lueur||Download Lueur]] {{$v.version}}</a>
+  <p class="discret">[[Logiciel libre, licence GPL 3 · <a href="https://github.com/LegeonesDev/Lueur">GitHub</a> · <a href="/telecharger/lueur-{{$v.version}}-sources.zip">Code source</a><br>Protocoles repris d'OpenRGB et de liquidctl. Accès au matériel par <a href="https://pawnio.eu">PawnIO</a>. Sans lien avec les marques citées.||Free software, GPL 3 licence · <a href="https://github.com/LegeonesDev/Lueur">GitHub</a> · <a href="/telecharger/lueur-{{$v.version}}-sources.zip">Source code</a><br>Protocols from OpenRGB and liquidctl. Hardware access through <a href="https://pawnio.eu">PawnIO</a>. Not affiliated with the brands mentioned.]]</p>
+</footer>
+</body>
+</html>

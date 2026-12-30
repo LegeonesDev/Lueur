@@ -4,7 +4,7 @@
 
 Lueur pilote les lumières RGB **et** le refroidissement d'un PC Windows, dans une seule petite application (Rust + [Slint](https://slint.dev)). Sans compte, sans abonnement, sans mesure d'usage.
 
-![La page Refroidissement](site/capture.png)
+![La page Refroidissement](site/public/images/fr-refroidissement.webp)
 
 - **Profils** : lumières, ventilateurs et pompe changent ensemble, depuis la zone de notification, un raccourci, une commande, un horaire, ou quand un jeu démarre.
 - **Refroidissement** : courbes prêtes ou à dessiner, ou une température cible que Lueur tient avec la vitesse la plus basse possible.

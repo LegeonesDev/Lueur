@@ -4,7 +4,7 @@
 
 Lueur controls RGB lighting **and** cooling on a Windows PC, in one small native app (Rust + [Slint](https://slint.dev)). No account, no subscription, no tracking.
 
-![The cooling page](site/capture-en.png)
+![The cooling page](site/public/images/en-refroidissement.webp)
 
 - **Profiles** change lights, fans and pump together: from the tray, a shortcut, the command line, a schedule, or when a game starts.
 - **Cooling**: ready-made or hand-drawn curves, or a target temperature that Lueur holds with the slowest possible fan speed.

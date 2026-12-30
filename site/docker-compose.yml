@@ -1,66 +1,38 @@
-# Page de téléchargement et mises à jour de Lueur, derrière le Traefik de Coolify.
-# Sur le VPS : ~/lueur/docker-compose.yml, et les fichiers publiés dans ~/lueur/site.
-# Aucun port publié : tout passe par Traefik (80/443).
-name: lueur
+# Site de Lueur, déployé par Coolify : projet « Lueur », branche main, dossier /site.
+# Le domaine et le certificat se règlent dans Coolify, sur le service « site ».
+# Les versions publiées et la base restent sur le VPS, hors des images :
+#   ~/lueur/publication   version.json et telecharger/, envoyés par scripts/publier.ps1
+#   ~/lueur/donnees       votes et modèles signalés
 services:
   site:
-    image: caddy:2-alpine
-    command: caddy file-server --root /srv --listen :8080
+    build: { context: ., target: site }
     restart: unless-stopped
     read_only: true
     tmpfs: [/config, /data, /tmp]
+    expose: ["8080"]
     volumes:
-      - ./site:/srv:ro
-    networks: [coolify]
+      - /home/legeones/lueur/publication:/srv/publication:ro
+    depends_on: [collecte]
     mem_limit: 128m
     healthcheck:
-      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/version.json"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/index.html"]
       interval: 60s
       # Traefik ignore un conteneur tant qu'il n'est pas déclaré sain
       start_period: 30s
       start_interval: 2s
-    labels:
-      traefik.enable: "true"
-      traefik.http.services.lueur.loadbalancer.server.port: "8080"
-      traefik.http.routers.lueur.rule: Host(`lueur.legeones.fr`)
-      traefik.http.routers.lueur.entryPoints: https
-      traefik.http.routers.lueur.tls.certresolver: letsencrypt
-      traefik.http.routers.lueur-http.rule: Host(`lueur.legeones.fr`)
-      traefik.http.routers.lueur-http.entryPoints: http
-      traefik.http.routers.lueur-http.middlewares: lueur-https
-      traefik.http.middlewares.lueur-https.redirectscheme.scheme: https
-  # Modèles signalés par Lueur (src/share.rs) : une base SQLite dans ~/lueur/donnees
   collecte:
-    image: python:3-alpine
-    command: python -I /app/serveur.py
+    build: { context: ., target: collecte }
     restart: unless-stopped
-    user: "1001:1001"
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     tmpfs: [/tmp]
     volumes:
-      - ./collecte:/app:ro
-      - ./donnees:/donnees
-    networks: [coolify]
+      - /home/legeones/lueur/donnees:/donnees
     mem_limit: 128m
     pids_limit: 64
     healthcheck:
-      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/sante"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/sante"]
       interval: 60s
       start_period: 30s
       start_interval: 2s
-    labels:
-      traefik.enable: "true"
-      traefik.http.services.lueur-collecte.loadbalancer.server.port: "8080"
-      traefik.http.routers.lueur-collecte.rule: Host(`lueur.legeones.fr`) && Path(`/api/appareils`)
-      traefik.http.routers.lueur-collecte.entryPoints: https
-      traefik.http.routers.lueur-collecte.tls.certresolver: letsencrypt
-      traefik.http.routers.lueur-collecte.service: lueur-collecte
-      traefik.http.routers.lueur-collecte.middlewares: lueur-debit
-      traefik.http.middlewares.lueur-debit.ratelimit.average: "6"
-      traefik.http.middlewares.lueur-debit.ratelimit.period: 1m
-      traefik.http.middlewares.lueur-debit.ratelimit.burst: "6"
-networks:
-  coolify:
-    external: true
