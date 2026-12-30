@@ -166,6 +166,12 @@ impl Config {
         self.lights_on == p.lights_on && self.cooling == p.cooling && same_light
     }
 
+    /// Un seul profil est actif : entre deux profils pareils, le dernier choisi.
+    pub fn active(&self, p: &Profile) -> bool {
+        let last = self.profiles.iter().any(|x| x.name == self.last && self.matches(x));
+        self.matches(p) && (!last || p.name == self.last)
+    }
+
     /// DPI voulu pour la souris ; `None` = celui de l'utilisateur.
     pub fn dpi(&self) -> Option<u16> {
         self.profiles.iter().find(|p| p.name == self.last)?.dpi
@@ -177,11 +183,51 @@ impl Config {
     }
 
     /// Le dernier profil activé, si les réglages en cours s'en sont écartés.
-    /// Allumer ou éteindre les lumières ne compte pas.
+    /// Allumer ou éteindre les lumières ne compte pas ; un profil éteint ne suit que le refroidissement.
     pub fn modified(&self) -> Option<&str> {
         let p = self.profiles.iter().find(|p| p.name == self.last)?;
-        let same = self.matches(&Profile { lights_on: self.lights_on, ..p.clone() });
+        let same = self.matches(&Profile { lights_on: self.lights_on, ..p.clone() }) || (!p.lights_on && self.cooling == p.cooling);
         (!same).then_some(p.name.as_str())
+    }
+
+    /// Range les changements dans le dernier profil activé.
+    pub fn keep(&mut self) {
+        let Some(p) = self.profiles.iter_mut().find(|p| p.name == self.last) else { return };
+        p.cooling = self.cooling.clone();
+        if p.lights_on {
+            (p.brightness, p.effect) = (self.brightness, self.effect.clone());
+        }
+    }
+
+    /// Oublie les changements, sans allumer ni éteindre.
+    pub fn revert(&mut self) {
+        let lights = self.lights_on;
+        if let Some(i) = self.profiles.iter().position(|p| p.name == self.last) {
+            self.apply(i);
+            self.lights_on = lights;
+        }
+    }
+
+    /// « Jeux », puis « Jeux 2 »…
+    fn free_name(&self, base: &str) -> String {
+        let taken = |n: &str| self.profiles.iter().any(|p| p.name == n);
+        std::iter::once(base.to_string()).chain((2..).map(|i| format!("{base} {i}"))).find(|n| !taken(n)).unwrap_or_default()
+    }
+
+    /// Nouveau profil avec les réglages en cours ; rend son rang.
+    pub fn create_profile(&mut self) -> usize {
+        let name = self.free_name(pick("Nouveau profil", "New profile"));
+        self.profiles.push(self.current(&name));
+        self.last = name;
+        self.profiles.len() - 1
+    }
+
+    /// Copie placée juste après ; rend son rang. Un raccourci ne sert qu'une fois.
+    pub fn duplicate_profile(&mut self, index: usize) -> usize {
+        let Some(p) = self.profiles.get(index) else { return index };
+        let copy = Profile { name: self.free_name(&p.name), hotkey: None, ..p.clone() };
+        self.profiles.insert(index + 1, copy);
+        index + 1
     }
 
     pub fn rename_profile(&mut self, index: usize, name: &str) {
@@ -246,16 +292,6 @@ impl Config {
         if active {
             self.apply(index);
         }
-    }
-
-    /// Enregistre les réglages actuels ; un nom déjà pris est remplacé.
-    pub fn save_profile(&mut self, name: &str) {
-        let p = self.current(name);
-        match self.profiles.iter_mut().find(|x| x.name == name) {
-            Some(old) => *old = Profile { hotkey: old.hotkey, dpi: old.dpi, ..p },
-            None => self.profiles.push(p),
-        }
-        self.last = name.into();
     }
 
     pub fn folder() -> PathBuf {
@@ -336,6 +372,53 @@ impl Config {
 mod tests {
     use super::*;
 
+    /// Range les réglages en cours sous ce nom.
+    fn save(c: &mut Config, name: &str) {
+        let p = c.current(name);
+        match c.profiles.iter_mut().find(|x| x.name == name) {
+            Some(old) => *old = Profile { hotkey: old.hotkey, dpi: old.dpi, ..p },
+            None => c.profiles.push(p),
+        }
+        c.last = name.into();
+    }
+
+    #[test]
+    fn changes_are_kept_or_forgotten() {
+        let mut c = Config::default();
+        c.apply(0);
+        (c.brightness, c.lights_on, c.cooling.preset) = (0.2, false, 1);
+        let changed = c.clone();
+        c.revert();
+        assert_eq!((c.brightness, c.lights_on, c.cooling.preset, c.modified()), (0.5, false, 2, None), "les lumières restent éteintes");
+        c = changed;
+        c.keep();
+        assert_eq!((c.modified(), c.profiles[0].brightness, c.profiles[0].lights_on), (None, 0.2, true), "le profil garde ses lumières");
+        // rallumer dans un profil éteint n'est pas un changement, le refroidissement si
+        c.apply(1);
+        (c.lights_on, c.effect.kind) = (true, Kind::Fire);
+        assert_eq!(c.modified(), None);
+        c.cooling.trims[2] = 5;
+        assert_eq!(c.modified(), Some("Full black"));
+        c.keep();
+        assert!(c.modified().is_none() && !c.profiles[1].lights_on && c.profiles[1].cooling.trims[2] == 5);
+    }
+
+    #[test]
+    fn new_profiles_have_their_own_name() {
+        let mut c = Config::default();
+        c.brightness = 0.3;
+        c.profiles[0].hotkey = Some(Hotkey { mods: 2, vk: 0x70 });
+        assert_eq!(c.duplicate_profile(0), 1);
+        assert_eq!((c.profiles[1].name.as_str(), c.profiles[1].hotkey), ("Gaming 2", None));
+        assert_eq!((c.create_profile(), c.create_profile()), (3, 4));
+        assert_ne!(c.profiles[3].name, c.profiles[4].name);
+        assert_eq!((c.last.clone(), c.profiles[4].brightness, c.modified()), (c.profiles[4].name.clone(), 0.3, None));
+        let active = |c: &Config| c.profiles.iter().filter(|p| c.active(p)).map(|p| p.name.clone()).collect::<Vec<_>>();
+        assert_eq!(active(&c), [c.last.clone()], "deux profils pareils, un seul actif");
+        assert_eq!(c.duplicate_profile(99), 99);
+        assert_eq!(c.profiles.len(), 5);
+    }
+
     #[test]
     fn games_borrow_a_profile() {
         let mut c = Config::default();
@@ -353,7 +436,7 @@ mod tests {
         c.follow_program(None);
         assert_eq!(c, calm, "éteindre pendant le jeu n'empêche pas le retour");
         c.apply(0);
-        c.save_profile("Autre");
+        save(&mut c, "Autre");
         c.apply(1);
         let calm = c.clone();
         c.follow_program(Some("Gaming"));
@@ -373,7 +456,7 @@ mod tests {
     fn schedules_and_games_mix() {
         let mut start = Config::default();
         start.brightness = 0.7;
-        start.save_profile("Jour");
+        save(&mut start, "Jour");
         // un horaire qui commence et finit pendant un jeu ne le dérange pas
         let mut c = start.clone();
         c.follow_program(Some("Gaming"));
@@ -417,7 +500,7 @@ mod tests {
         c.cooling.trims[1] = 5;
         assert_eq!(c.modified(), Some("Jeux"));
         c.profiles[0].hotkey = Some(Hotkey { mods: 2, vk: 0x70 });
-        c.save_profile("Jeux");
+        save(&mut c, "Jeux");
         assert!(c.modified().is_none() && c.profiles[0].hotkey.is_some());
     }
 
@@ -428,7 +511,7 @@ mod tests {
         assert_eq!(c.dpi(), None);
         c.follow_program(Some("Gaming"));
         assert_eq!(c.dpi(), Some(800));
-        c.save_profile("Gaming");
+        save(&mut c, "Gaming");
         assert_eq!(c.dpi(), Some(800), "enregistrer par-dessus garde le DPI");
         c.follow_program(None);
         assert_eq!(c.dpi(), None, "rendu à la fin du jeu");
@@ -488,8 +571,8 @@ mod tests {
         c.apply(1);
         assert!(!c.lights_on && c.effect.kind == Kind::Rainbow && c.cooling.preset == 0);
         assert!(c.matches(&c.profiles[1]) && !c.matches(&c.profiles[0]));
-        c.save_profile("Nuit");
-        c.save_profile("Nuit");
+        save(&mut c, "Nuit");
+        save(&mut c, "Nuit");
         assert_eq!(c.profiles.len(), 3);
         c.apply(99);
         c.profiles.clear();

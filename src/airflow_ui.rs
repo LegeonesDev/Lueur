@@ -88,6 +88,7 @@ pub fn push(app: &App, engine: &Engine) {
         }
     });
     sync(app.get_air_headers(), headers.collect(), |m| app.set_air_headers(m));
+    app.set_air_found(!fans.is_empty() && fans.iter().all(|(f, _)| f.source != Source::Unknown));
     let cooling = engine.config().cooling;
     let rows = (0..=HEADERS.len()).map(|i| {
         let source = if i == 0 { Source::Radiator } else { Source::Header(i as u8 - 1) };
@@ -97,6 +98,7 @@ pub fn push(app: &App, engine: &Engine) {
             i => Some(case.headers[i - 1]).filter(|_| case.online),
         };
         CoolItem {
+            named: !names.is_empty(),
             names: if names.is_empty() { t!("Ventilateurs à repérer", "Fans to identify") } else { names.join(", ") }.into(),
             plug: label(source).into(),
             speed: speed.map_or("–".into(), |(rpm, duty)| t!("{rpm} tr/min · {duty} %", "{rpm} rpm · {duty}%")).into(),

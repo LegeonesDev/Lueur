@@ -79,6 +79,16 @@ fn wire_rules(app: &App, engine: &Arc<Engine>, changed: impl Fn() + Clone + 'sta
             c.auto.rules.push(Rule { program: program.to_string(), profile });
         })
     });
+    let weak = app.as_weak();
+    app.on_rule_browse(move || {
+        // la fenêtre de choix bloque : elle a son propre fil
+        let weak = weak.clone();
+        std::thread::spawn(move || {
+            if let Some(name) = system::pick_program() {
+                let _ = weak.upgrade_in_event_loop(move |a| a.invoke_rule_added(name.into()));
+            }
+        });
+    });
     let r = redraw.clone();
     app.on_rule_removed(move |i| r(&|c| remove(&mut c.auto.rules, i)));
     let (weak, e) = (app.as_weak(), engine.clone());

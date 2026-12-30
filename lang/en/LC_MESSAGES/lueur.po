@@ -52,11 +52,17 @@ msgstr "Add a time slot"
 msgid "Ajouter un ventilateur"
 msgstr "Add a fan"
 
+msgid "Alertes"
+msgstr "Alerts"
+
 msgid "Annuler"
-msgstr "Cancel"
+msgstr "Undo"
 
 msgid "Appareils"
 msgstr "Devices"
+
+msgid "Appliquer"
+msgstr "Apply"
 
 msgid "Appliquer : "
 msgstr "Apply: "
@@ -82,11 +88,14 @@ msgstr "No other RGB software is running."
 msgid "Aussi des jeux"
 msgstr "Also games"
 
+msgid "Automatique"
+msgstr "Automatic"
+
 msgid "Autoriser l'accès"
 msgstr "Allow access"
 
-msgid "Autre…"
-msgstr "Other…"
+msgid "Autres logiciels RGB"
+msgstr "Other RGB software"
 
 msgid "Autres marques, avec OpenRGB"
 msgstr "Other brands, through OpenRGB"
@@ -145,11 +154,14 @@ msgstr "Choose"
 msgid "Cible"
 msgstr "Target"
 
-msgid "Clique sur un élément pour le sélectionner, glisse-le pour le déplacer."
-msgstr "Click an item to select it, drag it to move it."
+msgid "Cliquer pour activer"
+msgstr "Click to activate"
 
 msgid "Commande"
 msgstr "Command"
+
+msgid "Commande copiée."
+msgstr "Command copied."
 
 msgid "Commande pour un Stream Deck ou un script"
 msgstr "Command for a Stream Deck or a script"
@@ -159,6 +171,9 @@ msgstr "Confirm?"
 
 msgid "Conseils"
 msgstr "Advice"
+
+msgid "Copier"
+msgstr "Copy"
 
 msgid "Couleur"
 msgstr "Colour"
@@ -199,11 +214,20 @@ msgstr "Layout"
 msgid "Disposition d'origine"
 msgstr "Default layout"
 
+msgid "DPI de la souris"
+msgstr "Mouse DPI"
+
+msgid "Dupliquer"
+msgstr "Duplicate"
+
 msgid "Écart "
 msgstr "Offset "
 
 msgid "Écart ajouté à la courbe, jamais sous 30 % (20 % pour le H115i). Les baisses s'effacent quand ça chauffe."
 msgstr "Offset added to the curve, never below 30% (20% for the H115i). Reductions fade out when things get hot."
+
+msgid "Écarts"
+msgstr "Offsets"
 
 msgid "Écarts propres à ce profil"
 msgstr "Offsets for this profile"
@@ -211,20 +235,26 @@ msgstr "Offsets for this profile"
 msgid "Écouter"
 msgstr "Listen"
 
+msgid "Écrire le nom"
+msgstr "Type the name"
+
 msgid "Écris l'heure comme 23:30."
 msgstr "Write the time like 23:30."
+
+msgid "Écris par exemple #FF8800."
+msgstr "Type for example #FF8800."
 
 msgid "Effets"
 msgstr "Effects"
 
-msgid "Enregistrer"
-msgstr "Save"
-
-msgid "Enregistrer les réglages actuels (lumières et refroidissement) dans un profil. Un nom déjà utilisé est remplacé."
-msgstr "Save the current settings (lights and cooling) as a profile. An existing name is replaced."
+msgid "Encrassement"
+msgstr "Dust"
 
 msgid "Enregistrer…"
 msgstr "Save…"
+
+msgid "Entre 100 et 25600."
+msgstr "Between 100 and 25600."
 
 msgid "Envoie leur modèle, leurs zones et leurs modes à lueur.legeones.fr. Ni ton nom, ni numéro de série."
 msgstr "Sends their model, zones and modes to lueur.legeones.fr. Neither your name nor any serial number."
@@ -250,6 +280,9 @@ msgstr "Turn off when the PC is locked"
 msgid "Éviter cette vitesse"
 msgstr "Avoid this speed"
 
+msgid "Extinction des lumières"
+msgstr "Turning the lights off"
+
 msgid "Façade"
 msgstr "Front"
 
@@ -268,8 +301,8 @@ msgstr "End"
 msgid "Flux d'air"
 msgstr "Airflow"
 
-msgid "Garder mes changements"
-msgstr "Keep my changes"
+msgid "Garder"
+msgstr "Keep"
 
 msgid "Historique"
 msgstr "History"
@@ -285,6 +318,9 @@ msgstr "Out"
 
 msgid "Importer…"
 msgstr "Import…"
+
+msgid "inchangé"
+msgstr "unchanged"
 
 msgid "Inconnu"
 msgstr "Unknown"
@@ -325,6 +361,9 @@ msgstr "Width"
 msgid "Le BIOS décide pour l'instant."
 msgstr "The BIOS decides for now."
 
+msgid "Le curseur baisse la luminosité d'un seul appareil. « Couleurs » corrige sa teinte pour qu'il ressemble aux autres."
+msgstr "The slider dims a single device. “Colours” corrects its hue so that it matches the others."
+
 msgid "Le désactiver"
 msgstr "Turn it off"
 
@@ -349,9 +388,6 @@ msgstr "The lights are off."
 msgid "Liquide"
 msgstr "Coolant"
 
-msgid "Liquide "
-msgstr "Coolant "
-
 msgid "Logiciels qui peuvent entrer en conflit : "
 msgstr "Programs that may conflict: "
 
@@ -363,9 +399,6 @@ msgstr "Lueur controls these headers"
 
 msgid "Lueur pilote le H115i"
 msgstr "Lueur controls the H115i"
-
-msgid "Lueur pilote les prises SYS_FAN"
-msgstr "Lueur controls the SYS_FAN headers"
 
 msgid "Lumières"
 msgstr "Lights"
@@ -388,6 +421,9 @@ msgstr "Hidden ("
 msgid "Maximale"
 msgstr "Maximum"
 
+msgid "Mes profils"
+msgstr "My profiles"
+
 msgid "Mesure la vitesse de chaque ventilateur, de 100 à 30 %. Deux minutes environ, et ça s'entend. À faire au repos."
 msgstr "Measures the speed of each fan, from 100 to 30%. About two minutes, and you will hear it. Best done while the PC is idle."
 
@@ -397,8 +433,14 @@ msgstr "Update"
 msgid "Mise à jour "
 msgstr "Update "
 
+msgid "Modifié"
+msgstr "Changed"
+
 msgid "Modifier"
 msgstr "Edit"
+
+msgid "Moins d'options"
+msgstr "Fewer options"
 
 msgid "monjeu.exe, autre.exe"
 msgstr "mygame.exe, other.exe"
@@ -415,6 +457,12 @@ msgstr "Profile name"
 msgid "Nom du ventilateur"
 msgstr "Fan name"
 
+msgid "Non"
+msgstr "No"
+
+msgid "Nouveau profil avec les réglages en cours"
+msgstr "New profile from the current settings"
+
 msgid "Oui"
 msgstr "Yes"
 
@@ -423,6 +471,9 @@ msgstr "Open Lueur"
 
 msgid "Par exemple Ctrl + Alt + F1. Échap pour annuler."
 msgstr "For example Ctrl + Alt + F1. Esc to cancel."
+
+msgid "Parcourir…"
+msgstr "Browse…"
 
 msgid "Pas des jeux"
 msgstr "Not games"
@@ -451,8 +502,11 @@ msgstr "Control other brands through OpenRGB"
 msgid "Piloter les prises de la carte mère"
 msgstr "Control the motherboard headers"
 
-msgid "Place les éléments comme dans ton installation : les effets traversent ce plan."
-msgstr "Place the items as they are in your setup: effects travel across this plan."
+msgid "Pilotés par Lueur :"
+msgstr "Controlled by Lueur:"
+
+msgid "Place les éléments comme dans ton installation. Clique pour en choisir un, glisse-le ou pousse-le avec les flèches du clavier."
+msgstr "Place the items as they are in your setup. Click one to pick it, then drag it or nudge it with the arrow keys."
 
 msgid "Pompe"
 msgstr "Pump"
@@ -535,11 +589,17 @@ msgstr "Look inside the case and click, on the diagram, each fan that stops or s
 msgid "Réglages"
 msgstr "Settings"
 
+msgid "Réglages modifiés"
+msgstr "Settings changed"
+
 msgid "Relancer l'arrêt"
 msgstr "Stop it again"
 
 msgid "Repérage "
 msgstr "Identifying "
+
+msgid "Repérer à nouveau"
+msgstr "Identify again"
 
 msgid "Repérer les ventilateurs"
 msgstr "Identify the fans"
@@ -568,14 +628,14 @@ msgstr "Except for"
 msgid "Sauvegarde de tous les réglages"
 msgstr "Backup of all settings"
 
+msgid "Sauvegarde et commandes"
+msgstr "Backup and commands"
+
 msgid "Selon la température du liquide. Glisse un point pour créer ta courbe Perso. Au-dessus de 55 °C, tout passe au maximum."
 msgstr "Follows the coolant temperature. Drag a point to make your Custom curve. Above 55 °C, everything goes to maximum."
 
 msgid "Sens de l'air"
 msgstr "Air direction"
-
-msgid "Seul l'élément sélectionné est allumé. Clique dans le vide pour tout rallumer."
-msgstr "Only the selected item is lit. Click an empty spot to light everything again."
 
 msgid "Signaler ces modèles, pour que Lueur les gère un jour lui-même"
 msgstr "Report these models, so that Lueur can support them itself one day"
@@ -595,14 +655,14 @@ msgstr "Mouse"
 msgid "Souris "
 msgstr "Mouse "
 
-msgid "Suivi"
-msgstr "Tracking"
-
 msgid "Supprimer"
 msgstr "Delete"
 
 msgid "Taille"
 msgstr "Size"
+
+msgid "Tant que ce profil est actif. Le profil de la souris n'est pas modifié."
+msgstr "While this profile is active. The mouse's own profile is not modified."
 
 msgid "Teinte"
 msgstr "Hue"
@@ -619,9 +679,6 @@ msgstr "All devices show the same colour. Adjust this one until it looks like th
 msgid "Tous les jours. Ensuite, tes réglages d'avant reviennent. Un jeu passe avant l'horaire."
 msgstr "Every day. Your previous settings come back afterwards. A game takes priority over the schedule."
 
-msgid "Tous les ventilateurs"
-msgstr "All fans"
-
 msgid "Tout à zéro"
 msgstr "Reset all"
 
@@ -633,6 +690,9 @@ msgstr "rpm"
 
 msgid "Trop jaune : baisse le rouge et le vert. Trop vert : baisse le vert. Trop rose : baisse le rouge. Trop bleu : baisse le bleu."
 msgstr "Too yellow: lower red and green. Too green: lower green. Too pink: lower red. Too blue: lower blue."
+
+msgid "Un jeu mal reconnu ?"
+msgstr "A game not recognised?"
 
 msgid "Valeurs d'origine"
 msgstr "Default values"
@@ -657,18 +717,3 @@ msgstr "Speed follows the profile and the temperatures. The BIOS takes over agai
 
 msgid "Voir ce qui part"
 msgstr "See what is sent"
-
-msgid "DPI de la souris"
-msgstr "Mouse DPI"
-
-msgid "inchangé"
-msgstr "unchanged"
-
-msgid "Appliquer"
-msgstr "Apply"
-
-msgid "Entre 100 et 25600."
-msgstr "Between 100 and 25600."
-
-msgid "Tant que ce profil est actif. Le profil de la souris n'est pas modifié."
-msgstr "While this profile is active. The mouse's own profile is not modified."

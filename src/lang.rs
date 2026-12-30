@@ -266,4 +266,18 @@ mod tests {
             assert!(all.contains(fr), "« {fr} » n'est plus dans le code");
         }
     }
+
+    /// Chaque texte de l'interface a sa traduction, et aucune ne traîne.
+    #[test]
+    fn the_interface_is_fully_translated() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let read = |f: &str| std::fs::read_to_string(root.join(f)).unwrap();
+        let quoted = |text: &str, start: &str| -> std::collections::BTreeSet<String> {
+            text.split(start).skip(1).filter_map(|t| t.split('"').next()).filter(|t| !t.is_empty()).map(String::from).collect()
+        };
+        let used = quoted(&(read("ui/app.slint") + &read("ui/widgets.slint")), "@tr(\"");
+        let known = quoted(&read("lang/en/LC_MESSAGES/lueur.po"), "msgid \"");
+        assert_eq!(used.difference(&known).collect::<Vec<_>>(), Vec::<&String>::new(), "à traduire");
+        assert_eq!(known.difference(&used).collect::<Vec<_>>(), Vec::<&String>::new(), "à retirer");
+    }
 }

@@ -392,14 +392,23 @@ struct FileDialog {
     flags_ex: u32,
 }
 
+/// Choix d'un programme ; rend le nom de son fichier. Bloque jusqu'à la réponse.
+pub fn pick_program() -> Option<String> {
+    let path = dialog(false, pick("Programmes (*.exe)\0*.exe\0", "Programs (*.exe)\0*.exe\0"), "exe", pick("Choisir un jeu ou un logiciel", "Choose a game or program"))?;
+    Some(path.file_name()?.to_string_lossy().to_lowercase())
+}
+
 /// Fenêtre « Enregistrer » ou « Ouvrir » ; bloque jusqu'à la réponse.
 pub fn pick_file(save: bool) -> Option<std::path::PathBuf> {
+    let title = if save { pick("Enregistrer les réglages de Lueur", "Save Lueur settings") } else { pick("Importer des réglages de Lueur", "Import Lueur settings") };
+    dialog(save, pick("Réglages de Lueur (*.json)\0*.json\0", "Lueur settings (*.json)\0*.json\0"), "json", title)
+}
+
+fn dialog(save: bool, filter: &str, extension: &str, title: &str) -> Option<std::path::PathBuf> {
     // écraser demande confirmation, le dossier courant ne change pas
     const SAVE: u32 = 0x2 | 0x8 | 0x4 | 0x800;
     const OPEN: u32 = 0x8 | 0x4 | 0x800 | 0x1000;
-    let filter = wide(pick("Réglages de Lueur (*.json)\0*.json\0", "Lueur settings (*.json)\0*.json\0"));
-    let extension = wide("json");
-    let title = wide(if save { pick("Enregistrer les réglages de Lueur", "Save Lueur settings") } else { pick("Importer des réglages de Lueur", "Import Lueur settings") });
+    let (filter, extension, title) = (wide(filter), wide(extension), wide(title));
     let mut file = [0u16; 1024];
     if save {
         let name = wide("Lueur.json");

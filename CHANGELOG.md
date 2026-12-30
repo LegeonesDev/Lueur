@@ -2,6 +2,16 @@
 
 Chaque version publiée a sa section : `scripts/publier.ps1` en tire les notes affichées dans Lueur et sur le site.
 
+## 0.8.0
+
+- Interface revue : icônes, choix groupés, pages rangées autrement et mieux remplies.
+- Un réglage modifié se garde dans son profil, ou s'annule, depuis n'importe quelle page.
+- Un clic sur un profil l'active. Il se crée et se duplique aussi en un clic, et montre ses couleurs.
+- Les profils automatiques (jeux, logiciels, horaires) sont dans Profils. Un programme se choisit avec « Parcourir… ».
+- Chaque valeur se tape au clavier : clique sur le nombre. Les couleurs aussi, par exemple #FF8800.
+- Disposition : noms affichés, alignement sur les voisins, flèches du clavier, et « Annuler », même après un retour à la disposition d'origine.
+- Écarts des ventilateurs : le curseur part du milieu, un double-clic revient à zéro.
+
 ## 0.7.0
 
 - DPI de la souris G502 X Plus par profil. Ton DPI d'origine revient quand le profil change ou quand Lueur se ferme.

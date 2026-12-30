@@ -1,0 +1,812 @@
+// Composants communs à toutes les pages.
+import { ScrollView, LineEdit, Palette } from "std-widgets.slint";
+
+export struct CurvePoint { x: float, temp: int, duty: int }
+export struct ZoneItem { key: string, name: string, x: float, y: float, w: float, h: float }
+export struct FanItem { name: string, x: float, y: float, w: float, h: float, arrow: int, wall: int, intake: bool, big: bool, source: int, note: string, linked: bool }
+export struct EffectItem { name: string, from: color, to: color, colors: int, speed: bool, shape: bool }
+export struct Swatch { value: color }
+export struct Parsed { ok: bool, value: color }
+
+// Ce que Slint ne sait pas faire seul.
+export global Tools {
+    pure callback hex(color) -> string;
+    pure callback parse(string) -> Parsed;
+    // flèche dans un carré de 20, pour un angle en degrés
+    pure callback arrow(float) -> string;
+}
+
+export global Theme {
+    out property <color> bg: #0f1014;
+    out property <color> side: #15171d;
+    out property <color> panel: #1a1d25;
+    out property <color> raised: #262b37;
+    out property <color> hover: #303646;
+    // creux : fond des choix groupés, des curseurs et des plans
+    out property <color> well: #0a0b0e;
+    out property <color> line: #2a2f3b;
+    out property <color> text: #eceef4;
+    out property <color> muted: #979fb5;
+    out property <color> accent: Palette.accent-background;
+    out property <color> on-accent: Palette.accent-foreground;
+    out property <color> warn: #ff7a5c;
+    // courbes de l'historique, distinguables aussi par les daltoniens
+    out property <color> series1: #3987e5;
+    out property <color> series2: #d95926;
+    out property <color> series3: #199e70;
+}
+
+export component Label inherits Text {
+    color: Theme.muted;
+    font-size: 13px;
+    vertical-alignment: center;
+}
+
+export component Title inherits Text {
+    color: Theme.text;
+    font-size: 24px;
+    font-weight: 600;
+    vertical-alignment: center;
+}
+
+export component Heading inherits Text {
+    color: Theme.text;
+    font-size: 15px;
+    font-weight: 600;
+    vertical-alignment: center;
+}
+
+export component Panel inherits Rectangle {
+    background: Theme.panel;
+    border-radius: 12px;
+}
+
+export component Divider inherits Rectangle {
+    height: 1px;
+    background: Theme.line;
+}
+
+// Bouton. `active` : l'action principale ; `chosen` : le choix en cours ; `quiet` : sans fond, pour ce qui sert peu.
+export component Pill inherits Rectangle {
+    in property <string> text;
+    in property <bool> active;
+    in property <bool> chosen;
+    in property <bool> quiet;
+    in property <bool> compact;
+    in property <bool> enabled: true;
+    callback clicked;
+    height: compact ? 30px : 36px;
+    min-width: label.preferred-width + (compact ? 20px : 32px);
+    vertical-stretch: 0;
+    border-radius: 9px;
+    opacity: enabled ? 1 : 0.45;
+    background: active ? (touch.pressed ? Theme.accent.darker(0.2) : touch.has-hover ? Theme.accent.brighter(0.12) : Theme.accent) : touch.pressed ? Theme.line : chosen ? Theme.accent.with-alpha(0.22) : touch.has-hover ? Theme.hover : quiet ? transparent : Theme.raised;
+    border-width: chosen ? 1px : 0px;
+    border-color: Theme.accent;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-checkable: root.chosen;
+    accessible-checked: root.chosen;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { root.clicked(); }
+    label := Text {
+        text: root.text;
+        color: root.active ? Theme.on-accent : root.quiet && !touch.has-hover ? Theme.muted : Theme.text;
+        font-size: 13px;
+        font-weight: root.active || root.chosen ? 600 : 400;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    touch := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+// Un choix parmi plusieurs : ne ressemble pas à un bouton d'action.
+export component Segments inherits Rectangle {
+    in property <[string]> model;
+    in property <int> current;
+    in property <string> label;
+    callback picked(int);
+    height: 36px;
+    vertical-stretch: 0;
+    border-radius: 9px;
+    background: Theme.well;
+    accessible-role: tab-list;
+    accessible-label: root.label;
+    HorizontalLayout {
+        padding: 3px;
+        spacing: 2px;
+        for name[i] in root.model: Rectangle {
+            property <bool> current: root.current == i;
+            horizontal-stretch: 1;
+            min-width: choice.preferred-width + 20px;
+            border-radius: 7px;
+            background: self.current ? Theme.accent.with-alpha(0.22) : area.has-hover ? Theme.raised : transparent;
+            border-width: self.current ? 1px : 0px;
+            border-color: Theme.accent;
+            accessible-role: tab;
+            accessible-label: name;
+            accessible-item-selected: self.current;
+            accessible-action-default => { root.picked(i); }
+            choice := Text {
+                text: name;
+                color: parent.current || area.has-hover ? Theme.text : Theme.muted;
+                font-size: 13px;
+                font-weight: parent.current ? 600 : 400;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            area := TouchArea { mouse-cursor: pointer; clicked => { root.picked(i); } }
+        }
+    }
+}
+
+export component ChartTab inherits Rectangle {
+    in property <string> text;
+    in property <bool> active;
+    callback clicked;
+    height: 26px;
+    width: label.preferred-width;
+    accessible-role: tab;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    label := Text { text: root.text; color: root.active || touch.has-hover ? Theme.text : Theme.muted; font-size: 13px; font-weight: root.active ? 600 : 400; vertical-alignment: center; }
+    Rectangle { y: parent.height - 2px; height: 2px; background: root.active ? Theme.accent : transparent; }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+export component Legend inherits HorizontalLayout {
+    in property <color> ink;
+    in property <string> text;
+    spacing: 6px;
+    VerticalLayout { alignment: center; Rectangle { width: 14px; height: 3px; border-radius: 1.5px; background: root.ink; } }
+    Label { text: root.text; font-size: 12px; }
+}
+
+export component NavItem inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <bool> active;
+    callback clicked;
+    property <color> ink: root.active ? Theme.text : touch.has-hover ? Theme.text : Theme.muted;
+    height: 38px;
+    border-radius: 9px;
+    background: active ? Theme.raised : touch.has-hover ? #1c1f28 : transparent;
+    accessible-role: tab;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    Path {
+        x: 12px;
+        width: 18px;
+        height: 18px;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        stroke: root.active ? Theme.accent : root.ink;
+        stroke-width: 1.5px;
+        commands: root.icon;
+    }
+    Text {
+        x: 40px;
+        text: root.text;
+        color: root.ink;
+        font-size: 14px;
+        vertical-alignment: center;
+        height: 100%;
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+// Curseur. Le trait plein part de `origin` : du milieu pour un écart.
+// Double-clic : retour à l'origine. Flèches du clavier : un cran.
+export component Bar inherits Rectangle {
+    in property <float> minimum: 0;
+    in property <float> maximum: 100;
+    in property <float> value;
+    in property <float> origin: root.minimum;
+    in property <bool> enabled: true;
+    in property <string> label;
+    in property <bool> painted;
+    in property <brush> track;
+    callback changed(float);
+    property <float> held;
+    property <float> shown: touch.pressed ? root.held : root.value;
+    property <bool> centered: root.origin > root.minimum;
+    property <length> run: max(1px, root.width - 18px);
+    pure function spot(v: float) -> length {
+        return 9px + clamp((v - root.minimum) / (root.maximum - root.minimum), 0, 1) * root.run;
+    }
+    function pull(x: length) {
+        root.held = round(root.minimum + clamp((x - 9px) / root.run, 0, 1) * (root.maximum - root.minimum));
+        // le milieu attire un peu
+        if (root.centered && abs(root.held - root.origin) <= (root.maximum - root.minimum) * 0.02) {
+            root.held = root.origin;
+        }
+        root.changed(root.held);
+    }
+    function step(d: float) {
+        root.changed(clamp(round(root.value) + d, root.minimum, root.maximum));
+    }
+    height: 24px;
+    min-width: 60px;
+    horizontal-stretch: 1;
+    vertical-stretch: 0;
+    opacity: root.enabled ? 1 : 0.45;
+    accessible-role: slider;
+    accessible-label: root.label;
+    accessible-value: round(root.value);
+    accessible-value-minimum: root.minimum;
+    accessible-value-maximum: root.maximum;
+    accessible-value-step: 1;
+    accessible-enabled: root.enabled;
+    accessible-action-increment => { root.step(1); }
+    accessible-action-decrement => { root.step(-1); }
+    Rectangle {
+        x: 0;
+        height: root.painted ? 10px : 4px;
+        border-radius: self.height / 2;
+        background: Theme.line;
+        if root.painted: Rectangle { border-radius: 5px; background: root.track; }
+    }
+    if !root.painted: Rectangle {
+        x: min(root.spot(root.origin), root.spot(root.shown)) - (root.centered ? 0px : 9px);
+        width: abs((root.spot(root.shown) - root.spot(root.origin)) / 1px) * 1px + (root.centered ? 0px : 9px);
+        height: 4px;
+        border-radius: 2px;
+        background: root.enabled ? Theme.accent : Theme.muted;
+    }
+    if root.centered: Rectangle { x: root.spot(root.origin) - 1px; width: 2px; height: 10px; border-radius: 1px; background: Theme.muted; }
+    Rectangle {
+        x: root.spot(root.shown) - self.width / 2;
+        width: 18px;
+        height: 18px;
+        border-radius: 9px;
+        background: root.painted ? white : root.enabled ? Theme.accent : Theme.muted;
+        border-width: keys.has-focus || touch.has-hover || touch.pressed ? 2px : 3px;
+        border-color: keys.has-focus ? white : root.painted ? #00000060 : Theme.panel;
+    }
+    keys := FocusScope {
+        enabled: root.enabled;
+        focus-on-click: false;
+        key-pressed(e) => {
+            if (e.text == Key.LeftArrow || e.text == Key.DownArrow) { root.step(-1); return accept; }
+            if (e.text == Key.RightArrow || e.text == Key.UpArrow) { root.step(1); return accept; }
+            if (e.text == Key.PageDown) { root.step(-10); return accept; }
+            if (e.text == Key.PageUp) { root.step(10); return accept; }
+            reject
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { keys.focus(); root.pull(self.mouse-x); }
+        }
+        moved => { if (self.pressed) { root.pull(self.mouse-x); } }
+        double-clicked => { if (root.centered) { root.changed(root.origin); } }
+    }
+}
+
+// Valeur affichée ; un clic permet de la taper.
+export component NumberField inherits Rectangle {
+    in property <float> value;
+    in property <string> unit;
+    in property <string> label;
+    in property <float> minimum: 0;
+    in property <float> maximum: 100;
+    in property <bool> signed;
+    in property <bool> enabled: true;
+    callback picked(float);
+    property <bool> typing;
+    function commit(text: string) {
+        if (!root.typing) { return; }
+        root.typing = false;
+        if (text.is-float()) { root.picked(clamp(round(text.to-float()), root.minimum, root.maximum)); }
+    }
+    width: 54px;
+    height: 26px;
+    vertical-stretch: 0;
+    border-radius: 6px;
+    background: root.typing ? Theme.well : touch.has-hover ? Theme.raised : transparent;
+    border-width: root.typing ? 1px : 0px;
+    border-color: Theme.accent;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-value: round(root.value) + root.unit;
+    accessible-action-default => { root.typing = root.enabled; }
+    touch := TouchArea { enabled: root.enabled && !root.typing; mouse-cursor: text; clicked => { root.typing = true; } }
+    if !root.typing: Text {
+        x: 0;
+        width: parent.width - 6px;
+        height: 100%;
+        text: (root.signed && round(root.value) > 0 ? "+" : "") + round(root.value) + root.unit;
+        color: root.enabled ? Theme.text : Theme.muted;
+        font-size: 13px;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+    if root.typing: TextInput {
+        x: 6px;
+        width: parent.width - 12px;
+        height: 100%;
+        single-line: true;
+        color: Theme.text;
+        font-size: 13px;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+        selection-background-color: Theme.accent;
+        selection-foreground-color: Theme.on-accent;
+        init => { self.text = round(root.value); self.focus(); self.select-all(); }
+        accepted => { root.commit(self.text); }
+        changed has-focus => { if (!self.has-focus) { root.commit(self.text); } }
+        key-pressed(e) => {
+            if (e.text == Key.Escape) { root.typing = false; return accept; }
+            reject
+        }
+    }
+}
+
+export component Setting inherits HorizontalLayout {
+    in property <string> text;
+    in property <string> label: root.text;
+    in property <string> unit;
+    in property <float> minimum: 0;
+    in property <float> maximum: 100;
+    in property <float> origin: root.minimum;
+    in-out property <float> value;
+    in property <length> label-width: 92px;
+    in property <bool> painted;
+    in property <brush> track;
+    // flèche qui montre l'angle
+    in property <bool> compass;
+    callback changed(float);
+    function set(v: float) { root.value = v; root.changed(v); }
+    spacing: 12px;
+    height: 32px;
+    if root.text != "": Label { text: root.text; width: root.label-width; overflow: elide; }
+    VerticalLayout {
+        alignment: center;
+        horizontal-stretch: 1;
+        Bar {
+            minimum: root.minimum;
+            maximum: root.maximum;
+            origin: root.origin;
+            value: root.value;
+            label: root.label;
+            painted: root.painted;
+            track: root.track;
+            changed(v) => { root.set(v); }
+        }
+    }
+    if root.compass: VerticalLayout {
+        alignment: center;
+        Path { width: 20px; height: 20px; viewbox-width: 20; viewbox-height: 20; stroke: Theme.text; stroke-width: 1.5px; commands: Tools.arrow(root.value); }
+    }
+    VerticalLayout {
+        alignment: center;
+        NumberField { value: root.value; unit: root.unit; label: root.label; minimum: root.minimum; maximum: root.maximum; signed: root.origin > root.minimum; picked(v) => { root.set(v); } }
+    }
+}
+
+// Ligne de réglage : un texte à gauche, ses commandes à droite.
+export component Line inherits HorizontalLayout {
+    in property <string> text;
+    in property <string> note;
+    in property <bool> strong;
+    in property <color> ink: Theme.text;
+    spacing: 16px;
+    VerticalLayout {
+        alignment: center;
+        horizontal-stretch: 1;
+        spacing: 3px;
+        Text { text: root.text; color: root.ink; font-weight: root.strong ? 600 : 400; wrap: word-wrap; }
+        if root.note != "": Label { text: root.note; font-size: 12px; wrap: word-wrap; }
+    }
+    VerticalLayout { alignment: center; HorizontalLayout { spacing: 8px; @children } }
+}
+
+// Panneau de réglages avec son titre.
+export component Section inherits Panel {
+    in property <string> text;
+    VerticalLayout {
+        padding: 18px;
+        padding-top: 16px;
+        spacing: 12px;
+        if root.text != "": Heading { text: root.text; }
+        @children
+    }
+}
+
+export component Plan inherits Rectangle {
+    in property <image> picture;
+    in property <[ZoneItem]> zones;
+    in property <bool> editable;
+    in-out property <string> selected;
+    // repères d'alignement pendant un déplacement, -1 = aucun
+    in property <float> guide-x: -1;
+    in property <float> guide-y: -1;
+    callback grabbed();
+    callback moved(string, float, float);
+    callback released();
+    callback nudged(float, float);
+    callback undo();
+    property <length> unit: root.width / 290;
+    background: Theme.well;
+    border-radius: 12px;
+    clip: true;
+    Image { source: root.picture; width: 100%; height: 100%; image-fit: fill; }
+    if root.editable: keys := FocusScope {
+        focus-on-click: false;
+        key-pressed(e) => {
+            if (e.modifiers.control && e.text == "z") { root.undo(); return accept; }
+            if (root.selected == "") { return reject; }
+            if (e.text == Key.Escape) { root.selected = ""; return accept; }
+            if (e.text == Key.LeftArrow) { root.nudged(e.modifiers.shift ? -5 : -1, 0); return accept; }
+            if (e.text == Key.RightArrow) { root.nudged(e.modifiers.shift ? 5 : 1, 0); return accept; }
+            if (e.text == Key.UpArrow) { root.nudged(0, e.modifiers.shift ? -5 : -1); return accept; }
+            if (e.text == Key.DownArrow) { root.nudged(0, e.modifiers.shift ? 5 : 1); return accept; }
+            reject
+        }
+        TouchArea { clicked => { keys.focus(); root.selected = ""; } }
+        for z in root.zones: cell := Rectangle {
+            property <bool> current: root.selected == z.key;
+            property <bool> room: caption.preferred-width < self.width - 6px && self.height > 18px;
+            x: z.x * root.unit;
+            y: z.y * root.unit;
+            width: z.w * root.unit;
+            height: z.h * root.unit;
+            border-radius: 5px;
+            background: self.current ? #ffffff14 : transparent;
+            border-width: self.current ? 2px : 1px;
+            border-color: self.current ? Theme.accent : area.has-hover ? #ffffff90 : #ffffff38;
+            // le nom reste lisible par-dessus les lumières
+            Rectangle {
+                visible: cell.room;
+                width: caption.preferred-width + 10px;
+                height: 18px;
+                border-radius: 5px;
+                background: #0a0b0eb0;
+                caption := Text { text: z.name; color: cell.current || area.has-hover ? Theme.text : #c3c9d8; font-size: 11px; }
+            }
+            area := TouchArea {
+                mouse-cursor: move;
+                pointer-event(e) => {
+                    if (e.kind == PointerEventKind.down) { keys.focus(); root.selected = z.key; root.grabbed(); }
+                    if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) { root.released(); }
+                }
+                moved => {
+                    if (self.pressed) {
+                        root.moved(z.key, z.x + (self.mouse-x - self.pressed-x) / root.unit, z.y + (self.mouse-y - self.pressed-y) / root.unit);
+                    }
+                }
+            }
+            if !cell.room && (cell.current || area.has-hover): Rectangle {
+                x: 0;
+                y: z.y > 12 ? -22px : parent.height + 2px;
+                width: tag.preferred-width + 12px;
+                height: 20px;
+                border-radius: 5px;
+                background: #000000c8;
+                tag := Text { text: z.name; color: Theme.text; font-size: 12px; }
+            }
+        }
+        if root.guide-x >= 0: Rectangle { x: root.guide-x * root.unit; width: 1px; background: Theme.accent; }
+        if root.guide-y >= 0: Rectangle { y: root.guide-y * root.unit; height: 1px; background: Theme.accent; }
+    }
+}
+
+// DPI de la souris : écrit en entier avant de s'appliquer, pour ne pas passer par 1, 16, 160
+export component DpiField inherits VerticalLayout {
+    in property <int> dpi;
+    callback picked(int);
+    property <int> typed: field.text.is-float() ? field.text.to-float() : 0;
+    property <bool> valid: typed >= 100 && typed <= 25600;
+    spacing: 6px;
+    HorizontalLayout {
+        spacing: 8px;
+        Text { text: @tr("DPI de la souris"); color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; }
+        field := LineEdit {
+            width: 92px;
+            text: root.dpi > 0 ? root.dpi : "";
+            placeholder-text: @tr("inchangé");
+            accessible-label: @tr("DPI de la souris");
+            accepted => { if (root.valid) { root.picked(root.typed); } }
+        }
+        if root.valid && root.typed != root.dpi: Pill { compact: true; text: @tr("Appliquer"); active: true; clicked => { root.picked(root.typed); } }
+        if root.dpi > 0 && root.typed == root.dpi: Pill { quiet: true; text: @tr("Retirer"); clicked => { field.text = ""; root.picked(0); } }
+    }
+    Label { text: field.text != "" && !root.valid ? @tr("Entre 100 et 25600.") : @tr("Tant que ce profil est actif. Le profil de la souris n'est pas modifié."); wrap: word-wrap; font-size: 12px; }
+}
+
+export component KeyField inherits VerticalLayout {
+    in property <string> text;
+    in property <string> key;
+    in property <bool> capturing;
+    in property <string> message;
+    callback capture();
+    callback cleared();
+    spacing: 6px;
+    HorizontalLayout {
+        spacing: 8px;
+        Text { text: root.text; color: Theme.text; horizontal-stretch: 1; vertical-alignment: center; }
+        Pill { text: root.capturing ? @tr("Appuie sur les touches…") : root.key == "" ? @tr("Choisir") : root.key; active: root.capturing; clicked => { root.capture(); } }
+        if root.key != "" && !root.capturing: Pill { quiet: true; text: @tr("Retirer"); clicked => { root.cleared(); } }
+    }
+    if root.capturing: Label { text: root.message == "" ? @tr("Par exemple Ctrl + Alt + F1. Échap pour annuler.") : root.message; color: root.message == "" ? Theme.muted : Theme.warn; wrap: word-wrap; font-size: 12px; }
+}
+
+// Boîtier vu de côté, façade à droite.
+export component AirPlan inherits Rectangle {
+    in property <image> picture;
+    in property <[FanItem]> fans;
+    in property <ZoneItem> case;
+    in property <ZoneItem> gpu;
+    in property <bool> testing;
+    in-out property <int> selected;
+    callback moved(int, float, float);
+    callback linked(int);
+    property <length> unit: root.width / 100;
+    background: Theme.well;
+    border-radius: 12px;
+    clip: true;
+    Image { source: root.picture; width: 100%; height: 100%; image-fit: fill; }
+    TouchArea { clicked => { root.selected = -1; } }
+    Rectangle {
+        x: root.case.x * root.unit;
+        y: root.case.y * root.unit;
+        width: root.case.w * root.unit;
+        height: root.case.h * root.unit;
+        border-radius: 4px;
+        border-width: 1px;
+        border-color: #ffffff50;
+    }
+    Rectangle {
+        x: root.gpu.x * root.unit;
+        y: root.gpu.y * root.unit;
+        width: root.gpu.w * root.unit;
+        height: root.gpu.h * root.unit;
+        border-radius: 4px;
+        background: #20242e;
+        Text { text: @tr("Carte graphique"); color: Theme.muted; font-size: 12px; }
+    }
+    Label { x: 8px; y: 0; height: 26px; text: @tr("Arrière"); font-size: 12px; }
+    Label { x: parent.width - self.width - 8px; y: 0; height: 26px; text: @tr("Façade"); font-size: 12px; }
+    for f[i] in root.fans: Rectangle {
+        property <bool> current: root.selected == i;
+        property <bool> side: f.wall == 4;
+        x: f.x * root.unit;
+        y: f.y * root.unit;
+        width: f.w * root.unit;
+        height: f.h * root.unit;
+        border-radius: side ? self.width / 2 : 5px;
+        background: side ? #1c2029a0 : f.linked ? Theme.accent : #39404f;
+        border-width: current || f.linked ? 2px : side ? 1px : 0px;
+        border-color: current || f.linked ? Theme.accent : #ffffff60;
+        Path {
+            width: 13px;
+            height: 13px;
+            viewbox-width: 10;
+            viewbox-height: 10;
+            fill: f.intake ? #7ab8ff : #ffb27a;
+            commands: f.arrow == 0 ? "M 1 0 L 9 5 L 1 10 Z" : f.arrow == 1 ? "M 0 1 L 5 9 L 10 1 Z" : f.arrow == 2 ? "M 9 0 L 1 5 L 9 10 Z" : f.arrow == 3 ? "M 0 9 L 5 1 L 10 9 Z" : "M 5 0 L 10 5 L 5 10 L 0 5 Z";
+        }
+        area := TouchArea {
+            mouse-cursor: root.testing ? pointer : move;
+            pointer-event(e) => { if (e.kind == PointerEventKind.down && !root.testing) { root.selected = i; } }
+            clicked => { if (root.testing) { root.linked(i); } }
+            moved => {
+                if (self.pressed && !root.testing) {
+                    root.moved(i, f.x + (self.mouse-x - self.pressed-x) / root.unit, f.y + (self.mouse-y - self.pressed-y) / root.unit);
+                }
+            }
+        }
+        // étiquette du côté intérieur du boîtier
+        Rectangle {
+            x: f.wall == 0 ? -self.width - 4px : f.wall == 1 ? parent.width + 4px : (parent.width - self.width) / 2;
+            y: f.wall == 2 ? parent.height + 3px : f.wall == 3 ? -self.height - 3px : side ? parent.height / 2 - self.height - 8px : (parent.height - self.height) / 2;
+            width: tag.preferred-width;
+            height: tag.preferred-height;
+            border-radius: 5px;
+            background: #0a0b0ed0;
+            tag := VerticalLayout {
+                padding: 5px;
+                padding-top: 2px;
+                padding-bottom: 3px;
+                Text { text: f.name; color: Theme.text; font-size: 12px; horizontal-alignment: center; }
+                Text { text: f.note; color: Theme.muted; font-size: 11px; horizontal-alignment: center; }
+            }
+        }
+    }
+}
+
+export component ChartLine inherits Path {
+    in property <int> kind;
+    in property <int> rev;
+    pure callback path(int, int, float) -> string;
+    // le tracé est réduit de l'épaisseur du trait
+    property <float> ratio: max(1px, self.width - self.stroke-width) / max(1px, self.height - self.stroke-width);
+    viewbox-width: 100 * self.ratio;
+    viewbox-height: 100;
+    stroke-width: 2px;
+    commands: root.path(root.kind, root.rev, self.ratio);
+}
+
+// Courbe à déplacer, ou historique des températures.
+export component CoolingChart inherits Rectangle {
+    in property <int> tab;
+    in property <int> rev;
+    // historique : 0 = une heure, 1 = un jour, 2 = trente jours
+    in property <int> span;
+    in property <[CurvePoint]> points;
+    in property <float> marker;
+    in property <bool> dimmed;
+    callback hover-moved(float);
+    pure callback path(int, int, float) -> string;
+    callback moved(int, float);
+    property <bool> history: root.tab == 2;
+    property <int> parts: root.history && root.span == 2 ? 3 : 4;
+    min-height: 176px;
+    vertical-stretch: 1;
+    for p in 5: Rectangle { x: 44px; y: plot.y + p * plot.height / 4; width: plot.width; height: 1px; background: Theme.line; }
+    for p in 5: Label { x: 0; y: plot.y + p * plot.height / 4 - 9px; height: 18px; text: (100 - p * (root.history ? 20 : 25)) + (root.history ? " °C" : @tr(" %")); font-size: 12px; }
+    for t in root.parts + 1: Label {
+        x: t == root.parts ? parent.width - self.width : plot.x + t * plot.width / root.parts - (t == 0 ? 0px : self.width / 2);
+        y: parent.height - 20px;
+        height: 18px;
+        font-size: 12px;
+        text: root.history ? (t == root.parts ? @tr("maintenant") : root.span == 0 ? "-" + (60 - t * 15) + " min" : root.span == 1 ? "-" + (24 - t * 6) + " h" : "-" + (30 - t * 10) + @tr(" j")) : (root.tab == 0 ? 20 + t * 10 : 30 + t * 15) + " °C";
+    }
+    plot := Rectangle {
+        x: 44px;
+        y: 9px;
+        width: parent.width - 52px;
+        height: parent.height - 35px;
+        if root.marker >= 0: Rectangle { x: root.marker * parent.width; width: 2px; background: #ffffff60; }
+        if root.tab == 0: ChartLine { kind: 5; rev: root.rev; stroke: Theme.muted; path(k, r, q) => { root.path(k, r, q) } }
+        if !root.history: ChartLine { kind: root.tab; rev: root.rev; stroke-width: 2.5px; stroke: root.dimmed ? Theme.muted : Theme.accent; path(k, r, q) => { root.path(k, r, q) } }
+        if root.history: ChartLine { kind: 2 + 10 * root.span; rev: root.rev; stroke: Theme.series1; path(k, r, q) => { root.path(k, r, q) } }
+        if root.history: ChartLine { kind: 3 + 10 * root.span; rev: root.rev; stroke: Theme.series2; path(k, r, q) => { root.path(k, r, q) } }
+        if root.history: ChartLine { kind: 4 + 10 * root.span; rev: root.rev; stroke: Theme.series3; path(k, r, q) => { root.path(k, r, q) } }
+        if root.history: Rectangle {
+            if over.has-hover: Rectangle { x: over.mouse-x; width: 1px; background: #ffffff70; }
+            over := TouchArea {
+                changed mouse-x => { root.hover-moved(self.has-hover ? self.mouse-x / self.width : -1); }
+                changed has-hover => { root.hover-moved(self.has-hover ? self.mouse-x / self.width : -1); }
+            }
+        }
+        for p[i] in root.points: Rectangle {
+            visible: !root.history;
+            x: p.x * parent.width - self.width / 2;
+            y: (100 - p.duty) / 100 * parent.height - self.height / 2;
+            width: 26px;
+            height: 26px;
+            Rectangle {
+                width: grab.has-hover || grab.pressed ? 14px : 10px;
+                height: self.width;
+                border-radius: self.width / 2;
+                background: root.dimmed ? Theme.muted : Theme.accent;
+                border-width: 2px;
+                border-color: Theme.panel;
+            }
+            grab := TouchArea {
+                enabled: !root.history;
+                mouse-cursor: ns-resize;
+                moved => { if (self.pressed) { root.moved(i, p.duty - (self.mouse-y - self.pressed-y) / plot.height * 100); } }
+            }
+            if grab.has-hover || grab.pressed: Rectangle {
+                x: p.x > 0.8 ? parent.width - self.width : p.x < 0.1 ? 0px : (parent.width - self.width) / 2;
+                y: p.duty > 75 ? parent.height : -self.height;
+                width: tag.preferred-width + 12px;
+                height: 20px;
+                border-radius: 5px;
+                background: #000000d0;
+                tag := Text { text: p.temp + @tr(" °C : ") + p.duty + @tr(" %"); color: Theme.text; font-size: 12px; }
+            }
+        }
+    }
+}
+
+export component Gauge inherits Panel {
+    preferred-width: 0;
+    in property <string> label;
+    in property <string> value;
+    in property <string> unit;
+    in property <string> note;
+    VerticalLayout {
+        padding: 14px;
+        spacing: 3px;
+        Label { text: root.label; }
+        HorizontalLayout {
+            spacing: 6px;
+            alignment: start;
+            Text { text: root.value; color: Theme.text; font-size: 28px; font-weight: 600; }
+            VerticalLayout { alignment: end; padding-bottom: 4px; Label { text: root.unit; } }
+        }
+        Label { text: root.note; }
+    }
+}
+
+export component ColorEditor inherits VerticalLayout {
+    in property <string> title;
+    in property <color> value;
+    in property <[Swatch]> swatches;
+    callback picked(color);
+    property <float> hue;
+    property <float> sat;
+    property <float> val;
+    property <bool> wrong;
+    function sync() {
+        // ne pas perdre la teinte quand la couleur vient de ces curseurs
+        if (hsv(root.hue, max(root.sat / 100, 0.02), max(root.val, 0.02)) != root.value) {
+            root.hue = root.value.to-hsv().hue;
+            root.sat = root.value.to-hsv().saturation * 100;
+            root.val = root.value.to-hsv().value;
+        }
+        root.wrong = false;
+        code.text = Tools.hex(root.value);
+    }
+    function enter(text: string) {
+        root.wrong = !Tools.parse(text).ok;
+        if (!root.wrong) { root.picked(Tools.parse(text).value); }
+    }
+    init => { root.sync(); }
+    changed value => { root.sync(); }
+    spacing: 8px;
+    HorizontalLayout {
+        spacing: 10px;
+        VerticalLayout { alignment: center; Rectangle { width: 26px; height: 26px; border-radius: 7px; background: root.value; } }
+        Text { text: root.title; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; }
+        if root.wrong: Label { text: @tr("Écris par exemple #FF8800."); color: Theme.warn; font-size: 12px; }
+        code := LineEdit { width: 96px; accessible-label: root.title; accepted(t) => { root.enter(t); } }
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: space-between;
+        for s in root.swatches: Rectangle {
+            width: 26px;
+            height: 26px;
+            border-radius: 13px;
+            border-width: s.value == root.value ? 2px : 0px;
+            border-color: Theme.text;
+            Rectangle { width: dot.has-hover || s.value == root.value ? 18px : 22px; height: self.width; border-radius: self.width / 2; background: s.value; }
+            dot := TouchArea { mouse-cursor: pointer; clicked => { root.picked(s.value); } }
+        }
+    }
+    Setting {
+        text: @tr("Teinte"); unit: "°"; maximum: 359; value <=> root.hue; painted: true;
+        track: @linear-gradient(90deg, #ff0000 0%, #ffff00 16.7%, #00ff00 33.3%, #00ffff 50%, #0000ff 66.7%, #ff00ff 83.3%, #ff0000 100%);
+        changed(v) => { root.picked(hsv(v, max(root.sat / 100, 0.02), max(root.val, 0.02))); }
+    }
+    Setting {
+        text: @tr("Saturation"); unit: @tr(" %"); value <=> root.sat; painted: true;
+        track: @linear-gradient(90deg, #ffffff 0%, hsv(root.hue, 1, 1) 100%);
+        changed(v) => { root.picked(hsv(root.hue, max(v / 100, 0.02), max(root.val, 0.02))); }
+    }
+}
+
+export component EffectPicker inherits VerticalLayout {
+    in property <[EffectItem]> effects;
+    in property <int> current;
+    callback picked(int);
+    spacing: 8px;
+    for row in 5: HorizontalLayout {
+        spacing: 8px;
+        for col in 2: Rectangle {
+            property <int> index: row * 2 + col;
+            property <EffectItem> item: root.effects[self.index];
+            property <bool> current: root.current == self.index;
+            height: 42px;
+            horizontal-stretch: 1;
+            border-radius: 9px;
+            background: self.current ? Theme.accent.with-alpha(0.22) : tile.has-hover ? Theme.hover : Theme.raised;
+            border-width: self.current ? 1px : 0px;
+            border-color: Theme.accent;
+            accessible-role: button;
+            accessible-label: self.item.name;
+            accessible-checkable: true;
+            accessible-checked: self.current;
+            accessible-action-default => { root.picked(self.index); }
+            Rectangle { x: 12px; width: 20px; height: 20px; border-radius: 10px; background: @linear-gradient(135deg, parent.item.from 0%, parent.item.to 100%); }
+            Text { x: 42px; width: parent.width - 48px; height: 100%; text: parent.item.name; overflow: elide; color: Theme.text; font-size: 13px; font-weight: parent.current ? 600 : 400; vertical-alignment: center; }
+            tile := TouchArea { mouse-cursor: pointer; clicked => { root.picked(parent.index); } }
+        }
+    }
+}

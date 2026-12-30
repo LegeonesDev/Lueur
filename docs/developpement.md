@@ -100,9 +100,10 @@ Pour couvrir un modèle signalé :
 
 ## Langues
 
-- Le français est dans le code. L'anglais des textes de `ui/app.slint` est dans `lang/en/LC_MESSAGES/lueur.po`, celui du code Rust à côté du français : `t!("…", "…")` ou `pick("…", "…")`.
+- Le français est dans le code. L'anglais des textes de `ui/app.slint` (les pages) et `ui/widgets.slint` (les composants communs) est dans `lang/en/LC_MESSAGES/lueur.po`, celui du code Rust à côté du français : `t!("…", "…")` ou `pick("…", "…")`.
 - Les messages gardés en mémoire (appareils, assistant, calibrage) restent en français et sont traduits à l'affichage par `lang::show`, morceau par morceau. Un test échoue si un morceau n'existe plus dans le code. Le journal reste en français.
-- Un nouveau texte de `ui/app.slint` s'écrit `@tr("…")`, avec sa ligne dans le fichier `.po` ; sans elle, il reste en français.
+- Un nouveau texte de `ui/` s'écrit `@tr("…")`, avec sa ligne dans le fichier `.po` : un test refuse les textes sans traduction et les traductions inutiles.
+- Dans l'interface, `Pill { active }` est l'action principale, `chosen` un choix en cours et `Segments` un choix parmi plusieurs. `Bar` et `NumberField` remplacent le curseur de Slint : la valeur se tape, et un écart part du milieu.
 - Les notes de version s'écrivent dans `CHANGELOG.md` et `CHANGELOG.en.md` ; le site a `index.html` et `en.html`.
 
 ## Conseils du flux d'air
