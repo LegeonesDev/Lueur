@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lueur</title>
+<meta name="description" content="RGB lighting and cooling in one lightweight app for Windows.">
+<link rel="icon" href="icone.png">
+<link rel="alternate" hreflang="fr" href="https://lueur.legeones.fr/">
+<link rel="alternate" hreflang="en" href="https://lueur.legeones.fr/en.html">
+<link rel="alternate" hreflang="x-default" href="https://lueur.legeones.fr/en.html">
+<style>
+  :root { color-scheme: dark; --fond: #0f1014; --bloc: #1a1d25; --trait: #2a2f3b; --texte: #eceef4; --discret: #a3abc0; --accent: #60cdff; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--fond); color: var(--texte); font: 16px/1.6 "Segoe UI Variable", "Segoe UI", system-ui, sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 72px 20px 48px; }
+  header { display: flex; align-items: center; gap: 16px; }
+  header a { margin-left: auto; }
+  header img { width: 52px; height: 52px; }
+  h1 { margin: 0; font-size: 40px; line-height: 1.1; font-weight: 650; letter-spacing: -.01em; }
+  h2 { margin: 48px 0 12px; font-size: 20px; font-weight: 600; }
+  p { margin: 0 0 12px; max-width: 62ch; }
+  .intro { margin: 20px 0 28px; font-size: 19px; }
+  .bouton { display: inline-block; padding: 13px 24px; border-radius: 9px; background: var(--accent); color: #06212e; font-weight: 600; text-decoration: none; }
+  .bouton:hover { background: #8adbff; }
+  .bouton:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px solid var(--texte); outline-offset: 3px; }
+  .discret { color: var(--discret); font-size: 14px; }
+  .bouton + .discret { margin-top: 12px; }
+  .capture { display: block; width: 100%; height: auto; margin-top: 40px; border-radius: 12px; border: 1px solid var(--trait); }
+  ul { margin: 0; padding-left: 20px; }
+  li { margin: 4px 0; }
+  table { width: 100%; border-collapse: collapse; }
+  td { padding: 10px 12px 10px 0; border-top: 1px solid var(--trait); vertical-align: top; }
+  td + td { color: var(--discret); }
+  a { color: var(--accent); }
+  footer { margin-top: 56px; padding-top: 20px; border-top: 1px solid var(--trait); }
+</style>
+</head>
+<body>
+<main>
+  <header><img src="icone.png" alt=""><h1>Lueur</h1><a href="./" lang="fr" hreflang="fr">Français</a></header>
+  <p class="intro">Your PC's RGB lighting and cooling in one lightweight app. Profiles change everything in one click, or by themselves when a game starts. Pick a temperature to hold, and Lueur finds the quietest speed that does it. And it warns you if the pump or a fan stops.</p>
+  <a class="bouton" href="telecharger/Lueur-Setup-{{VERSION}}.exe">Download Lueur {{VERSION}}</a>
+  <p class="discret">Windows 10 or 11, 64-bit · {{TAILLE}} MB · {{DATE}}</p>
+  <img class="capture" src="capture-en.png" alt="The Cooling page of Lueur" width="{{LARGEUR}}" height="{{HAUTEUR}}">
+
+  <h2>Supported devices</h2>
+  <p>Lueur itself controls the exact models in this list.</p>
+  <table>
+    <tr><td>Corsair H115i RGB Platinum</td><td>Lights, pump and fans</td></tr>
+    <tr><td>Corsair Lighting Node CORE</td><td>Up to six QL fans</td></tr>
+    <tr><td>MSI MPG X570 Gaming Pro Carbon WiFi</td><td>Lights and case fans</td></tr>
+    <tr><td>MSI RTX 3080 Gaming X Trio</td><td>Lights and temperature</td></tr>
+    <tr><td>G.Skill Trident Z RGB</td><td>Lights, with an AMD processor</td></tr>
+    <tr><td>Logitech G502 X Plus</td><td>Lights and battery</td></tr>
+    <tr><td>Keychron V6 Ultra 8K</td><td>Lights, over USB</td></tr>
+  </table>
+
+  <h2>Other brands</h2>
+  <p>Lueur can control the lights of many other devices through <a href="https://openrgb.org">OpenRGB</a>, a free program you install as well. This option is in the Devices page, off by default.</p>
+  <p>You can also let Lueur report these models, so that a later version supports them directly. It sends the model name, its identifiers, its LED zones and its modes, and shows you everything first. Your name and serial numbers are never sent, and the site keeps no IP address.</p>
+
+  <h2>Installing</h2>
+  <p>Windows may show “Windows protected your PC”, because Lueur has no paid certificate. Click “More info”, then “Run anyway”.</p>
+  <p>Installing needs no administrator rights. Lueur asks for them once if you want to control the RAM or the case fans: it then installs the <a href="https://pawnio.eu">PawnIO</a> driver.</p>
+  <p>Close iCUE, SignalRGB and similar programs while Lueur is running. Updates then happen inside Lueur, on the Settings page.</p>
+
+  <h2>What's new in version {{VERSION}}</h2>
+  <ul>{{NOTES}}</ul>
+
+  <footer class="discret">Free software, GPL 3 licence, <a href="https://github.com/LegeonesDev/Lueur">project on GitHub</a>. <a href="telecharger/lueur-{{VERSION}}-sources.zip">Source code of this version</a>. Protocols from OpenRGB and liquidctl.</footer>
+</main>
+</body>
+</html>

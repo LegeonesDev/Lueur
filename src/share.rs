@@ -4,7 +4,7 @@
 
 use crate::devices::openrgb::{self, Model};
 use crate::engine::Engine;
-use crate::{journal, update};
+use crate::{journal, t, update};
 use anyhow::{ensure, Result};
 use std::io::Write;
 use std::process::Stdio;
@@ -21,7 +21,7 @@ pub fn preview() -> String {
     let line = |m: Model| {
         let zones: Vec<String> = m.zones.iter().map(|(n, c)| format!("{n} ({c})")).collect();
         let head: Vec<String> = [m.name, m.vendor, m.kind.into(), m.bus.unwrap_or_default()].into_iter().filter(|t| !t.is_empty()).collect();
-        format!("{}\nZones et LED : {}\nModes : {}", head.join(" · "), zones.join(", "), m.modes.join(", "))
+        t!("{}\nZones et LED : {}\nModes : {}", "{}\nZones and LEDs: {}\nModes: {}", head.join(" · "), zones.join(", "), m.modes.join(", "))
     };
     shareable(openrgb::seen()).into_iter().map(line).collect::<Vec<_>>().join("\n\n")
 }

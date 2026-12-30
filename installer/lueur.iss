@@ -37,21 +37,44 @@ WizardImageFileDynamicDark=bandeau.png
 ; Lueur est fermé proprement plus bas, pour rendre les ventilateurs au BIOS
 CloseApplications=no
 
+; la langue de Windows, sinon la première
+ShowLanguageDialog=no
+
 [Languages]
+Name: "en"; MessagesFile: "compiler:Default.isl"
 Name: "fr"; MessagesFile: "compiler:Languages\French.isl"
 
 [Messages]
-WizardSelectTasks=Réglages de départ
-SelectTasksDesc=Tu pourras les changer plus tard dans Lueur.
 SelectTasksLabel2=
-FinishedHeadingLabel=Lueur est installé
-FinishedLabel=Tu le retrouveras dans le menu Démarrer et dans la zone de notification, à côté de l'heure.
-FinishedLabelNoIcons=Tu le retrouveras dans le menu Démarrer et dans la zone de notification, à côté de l'heure.
 ClickFinish=
+en.WizardSelectTasks=First settings
+en.SelectTasksDesc=You can change them later in Lueur.
+en.FinishedHeadingLabel=Lueur is installed
+en.FinishedLabel=You will find it in the Start menu and in the notification area, next to the clock.
+en.FinishedLabelNoIcons=You will find it in the Start menu and in the notification area, next to the clock.
+fr.WizardSelectTasks=Réglages de départ
+fr.SelectTasksDesc=Tu pourras les changer plus tard dans Lueur.
+fr.FinishedHeadingLabel=Lueur est installé
+fr.FinishedLabel=Tu le retrouveras dans le menu Démarrer et dans la zone de notification, à côté de l'heure.
+fr.FinishedLabelNoIcons=Tu le retrouveras dans le menu Démarrer et dans la zone de notification, à côté de l'heure.
+
+[CustomMessages]
+en.Demarrage=Start Lueur with Windows, in the notification area
+en.Bureau=Create a desktop shortcut
+en.Lancer=Start Lueur
+en.Ouvert=Lueur is still open. Close it (right-click its icon, “Quit”), then try again.
+en.Effacer=Also delete your settings and profiles?
+en.Pilote=The PawnIO driver, which other programs may use, is removed separately in Windows Settings.
+fr.Demarrage=Démarrer Lueur avec Windows, dans la zone de notification
+fr.Bureau=Créer un raccourci sur le bureau
+fr.Lancer=Lancer Lueur
+fr.Ouvert=Lueur est encore ouvert. Ferme-le (clic droit sur son icône, « Quitter »), puis recommence.
+fr.Effacer=Supprimer aussi tes réglages et tes profils ?
+fr.Pilote=Le pilote PawnIO, qui peut servir à d'autres logiciels, se retire à part dans les Paramètres de Windows.
 
 [Tasks]
-Name: "demarrage"; Description: "Démarrer Lueur avec Windows, dans la zone de notification"; Check: FirstInstall
-Name: "bureau"; Description: "Créer un raccourci sur le bureau"; Flags: unchecked; Check: FirstInstall
+Name: "demarrage"; Description: "{cm:Demarrage}"; Check: FirstInstall
+Name: "bureau"; Description: "{cm:Bureau}"; Flags: unchecked; Check: FirstInstall
 
 [Files]
 Source: "{#Binaires}\lueur-ram.exe"; DestDir: "{app}\assistant"; Flags: ignoreversion
@@ -70,7 +93,7 @@ Name: "{autodesktop}\Lueur"; Filename: "{app}\{#Exe}"; Tasks: bureau
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Lueur"; ValueData: """{app}\{#Exe}"" --reduit"; Tasks: demarrage
 
 [Run]
-Filename: "{app}\{#Exe}"; Description: "Lancer Lueur"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#Exe}"; Description: "{cm:Lancer}"; Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]
 ; dossiers d'une copie faite à la main avant l'installeur
@@ -125,7 +148,7 @@ end;
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   if not StopLueur then
-    Result := 'Lueur est encore ouvert. Ferme-le (clic droit sur son icône, « Quitter »), puis recommence.';
+    Result := CustomMessage('Ouvert');
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
@@ -148,7 +171,7 @@ function InitializeUninstall: Boolean;
 begin
   Result := StopLueur;
   if not Result then
-    SuppressibleMsgBox('Lueur est encore ouvert. Ferme-le, puis recommence.', mbError, MB_OK, IDOK);
+    SuppressibleMsgBox(CustomMessage('Ouvert'), mbError, MB_OK, IDOK);
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
@@ -167,8 +190,7 @@ begin
     end;
   end;
   if (CurUninstallStep = usPostUninstall) and DirExists(ExpandConstant('{userappdata}\Lueur')) then
-    if SuppressibleMsgBox('Supprimer aussi tes réglages et tes profils ?' + #13#10#13#10 +
-      'Le pilote PawnIO, qui peut servir à d''autres logiciels, se retire à part dans les Paramètres de Windows.',
+    if SuppressibleMsgBox(CustomMessage('Effacer') + #13#10#13#10 + CustomMessage('Pilote'),
       mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES then
       DelTree(ExpandConstant('{userappdata}\Lueur'), True, True, True);
 end;

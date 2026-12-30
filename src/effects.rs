@@ -1,5 +1,6 @@
 //! Effets : une fonction pure (position, temps) -> couleur, évaluée par LED.
 
+use crate::lang::pick;
 use crate::types::Rgb;
 use serde::{Deserialize, Serialize};
 
@@ -19,27 +20,34 @@ pub enum Kind {
 
 pub struct Meta {
     pub kind: Kind,
-    pub name: &'static str,
+    /// En français, puis en anglais.
+    names: [&'static str; 2],
     pub colors: u8,
     pub speed: bool,
     pub shape: bool,
 }
 
-const fn meta(kind: Kind, name: &'static str, colors: u8, speed: bool, shape: bool) -> Meta {
-    Meta { kind, name, colors, speed, shape }
+impl Meta {
+    pub fn name(&self) -> &'static str {
+        pick(self.names[0], self.names[1])
+    }
+}
+
+const fn meta(kind: Kind, names: [&'static str; 2], colors: u8, speed: bool, shape: bool) -> Meta {
+    Meta { kind, names, colors, speed, shape }
 }
 
 pub const ALL: [Meta; 10] = [
-    meta(Kind::Solid, "Couleur fixe", 1, false, false),
-    meta(Kind::Breathing, "Respiration", 1, true, false),
-    meta(Kind::Cycle, "Cycle", 0, true, false),
-    meta(Kind::Rainbow, "Arc-en-ciel", 0, true, true),
-    meta(Kind::Wave, "Vague", 2, true, true),
-    meta(Kind::Comet, "Comète", 2, true, true),
-    meta(Kind::Aurora, "Aurore", 2, true, true),
-    meta(Kind::Fire, "Feu", 0, true, false),
-    meta(Kind::Sparkle, "Étincelles", 2, true, false),
-    meta(Kind::Temperature, "Température", 0, false, false),
+    meta(Kind::Solid, ["Couleur fixe", "Solid colour"], 1, false, false),
+    meta(Kind::Breathing, ["Respiration", "Breathing"], 1, true, false),
+    meta(Kind::Cycle, ["Cycle", "Cycle"], 0, true, false),
+    meta(Kind::Rainbow, ["Arc-en-ciel", "Rainbow"], 0, true, true),
+    meta(Kind::Wave, ["Vague", "Wave"], 2, true, true),
+    meta(Kind::Comet, ["Comète", "Comet"], 2, true, true),
+    meta(Kind::Aurora, ["Aurore", "Aurora"], 2, true, true),
+    meta(Kind::Fire, ["Feu", "Fire"], 0, true, false),
+    meta(Kind::Sparkle, ["Étincelles", "Sparkles"], 2, true, false),
+    meta(Kind::Temperature, ["Température", "Temperature"], 0, false, false),
 ];
 
 pub fn info(kind: Kind) -> &'static Meta {
@@ -174,7 +182,7 @@ mod tests {
                 for i in 1..2000 {
                     let c = at(m.kind, 0.3, start + i as f64 * 0.005);
                     let d = [(c.r, prev.r), (c.g, prev.g), (c.b, prev.b)].iter().map(|(a, b)| (*a as i32 - *b as i32).abs()).max().unwrap();
-                    assert!(d <= 40, "{} saute de {d} à {i}", m.name);
+                    assert!(d <= 40, "{} saute de {d} à {i}", m.name());
                     prev = c;
                 }
             }

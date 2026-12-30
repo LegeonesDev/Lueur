@@ -5,6 +5,8 @@ use crate::cooling::{CoolingConfig, PumpMode};
 use crate::devices::Driver;
 use crate::effects::{self, EffectConfig, Kind};
 use crate::hotkeys::Hotkey;
+use crate::lang::{percent, pick, Lang};
+use crate::t;
 use anyhow::{ensure, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -50,19 +52,19 @@ impl Profile {
 
     pub fn summary(&self) -> String {
         let light = if self.lights_on {
-            format!("{}, {:.0} %", effects::info(self.effect.kind).name, self.brightness * 100.0)
+            format!("{}, {}", effects::info(self.effect.kind).name(), percent((self.brightness * 100.0).round()))
         } else {
-            "Lumières éteintes".into()
+            t!("Lumières éteintes", "Lights off")
         };
         if !self.cooling.enabled {
             return light;
         }
         let pump = match self.cooling.pump {
-            PumpMode::Quiet => "silencieuse",
-            PumpMode::Balanced => "équilibrée",
-            PumpMode::Extreme => "maximale",
+            PumpMode::Quiet => pick("silencieuse", "quiet"),
+            PumpMode::Balanced => pick("équilibrée", "balanced"),
+            PumpMode::Extreme => pick("maximale", "maximum"),
         };
-        format!("{light}  ·  Ventilateurs : {}  ·  Pompe : {pump}", self.cooling.name())
+        t!("{light}  ·  Ventilateurs : {}  ·  Pompe : {pump}", "{light}  ·  Fans: {}  ·  Pump: {pump}", self.cooling.name())
     }
 }
 
@@ -89,6 +91,7 @@ pub struct Config {
     pub alerts: AlertConfig,
     /// Raccourci qui allume ou éteint les lumières.
     pub lights_hotkey: Option<Hotkey>,
+    pub lang: Lang,
     /// Chercher les mises à jour chaque jour.
     pub updates: bool,
     /// Piloter les autres appareils avec OpenRGB.
@@ -116,6 +119,7 @@ impl Default for Config {
             auto: AutoConfig::default(),
             alerts: AlertConfig::default(),
             lights_hotkey: None,
+            lang: Lang::Auto,
             updates: true,
             openrgb: false,
             share: false,

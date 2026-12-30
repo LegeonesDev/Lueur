@@ -6,7 +6,8 @@ use crate::config::Config;
 use crate::engine::Engine;
 use crate::hotkeys::{self, Capture, Hotkey};
 use crate::ui::{App, RuleItem, SlotItem};
-use crate::{alerts, system};
+use crate::lang::{self, pick};
+use crate::{alerts, system, t};
 use slint::{ComponentHandle, Model, ModelRc, Timer, TimerMode, VecModel};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -19,7 +20,7 @@ pub const PROFILE_KEYS: i32 = 100;
 const IDLE: i32 = -2;
 
 pub fn key_label(h: Option<Hotkey>) -> String {
-    h.map_or(String::new(), |h| h.label() + if hotkeys::is_refused(h) { " (déjà pris par un autre logiciel)" } else { "" })
+    h.map_or(String::new(), |h| h.label() + if hotkeys::is_refused(h) { pick(" (déjà pris par un autre logiciel)", " (already used by another program)") } else { "" })
 }
 
 /// Donne à Windows les raccourcis des réglages en cours.
@@ -210,8 +211,8 @@ pub fn wire(app: &App, engine: &Arc<Engine>, changed: impl Fn() + Clone + 'stati
         std::thread::spawn(move || {
             let Some(path) = system::pick_file(true) else { return };
             let text = match e.config().export(&path) {
-                Ok(()) => format!("Réglages enregistrés dans {}.", path.display()),
-                Err(e) => format!("Réglages non enregistrés : {e:#}"),
+                Ok(()) => t!("Réglages enregistrés dans {}.", "Settings saved to {}.", path.display()),
+                Err(e) => t!("Réglages non enregistrés : {}", "Settings not saved: {}", lang::show(&format!("{e:#}"))),
             };
             let _ = weak.upgrade_in_event_loop(move |a| a.set_notice(text.into()));
         });
@@ -223,13 +224,13 @@ pub fn wire(app: &App, engine: &Arc<Engine>, changed: impl Fn() + Clone + 'stati
             let Some(path) = system::pick_file(false) else { return };
             let text = match Config::import(&path) {
                 Ok(new) => {
+                    lang::set(new.lang);
                     e.update(|c| *c = new);
                     e.resend();
                     e.case.wake();
-                    "Réglages importés. Les précédents sont gardés dans config.avant-import.json."
+                    t!("Réglages importés. Les précédents sont gardés dans config.avant-import.json.", "Settings imported. The previous ones are kept in config.avant-import.json.")
                 }
-                .to_string(),
-                Err(e) => format!("Rien n'a changé : {e:#}"),
+                Err(e) => t!("Rien n'a changé : {}", "Nothing changed: {}", lang::show(&format!("{e:#}"))),
             };
             let _ = weak.upgrade_in_event_loop(move |a| a.invoke_imported(text.into()));
         });

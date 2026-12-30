@@ -2,6 +2,7 @@
 
 use crate::cooling::interpolate_f;
 use crate::fan_link::MIN_DUTY;
+use crate::t;
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -54,15 +55,15 @@ impl Speeds {
 
     pub fn text(&self) -> String {
         if !self.present() {
-            return "ne tourne pas, ou ne donne pas sa vitesse".into();
+            return t!("ne tourne pas, ou ne donne pas sa vitesse", "does not spin, or does not report its speed");
         }
         let floor = self.floor();
         let low = self.0[STEPS.iter().position(|d| *d == floor).unwrap_or(COUNT - 1)];
-        let range = format!("{low} à {} tr/min", self.0[0]);
+        let range = t!("{low} à {} tr/min", "{low} to {} rpm", self.0[0]);
         match self.flat_below() {
-            _ if floor > MIN_DUTY => format!("{range}, cale sous {floor} %"),
-            Some(100) => format!("toujours {} tr/min, ne se règle pas", self.0[0]),
-            Some(d) => format!("{range}, ne ralentit plus sous {d} %"),
+            _ if floor > MIN_DUTY => t!("{range}, cale sous {floor} %", "{range}, stalls below {floor}%"),
+            Some(100) => t!("toujours {} tr/min, ne se règle pas", "always {} rpm, cannot be adjusted", self.0[0]),
+            Some(d) => t!("{range}, ne ralentit plus sous {d} %", "{range}, no slower below {d}%"),
             None => range,
         }
     }

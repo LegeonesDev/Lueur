@@ -1,5 +1,6 @@
 //! Raccourcis clavier globaux.
 
+use crate::lang::pick;
 use serde::{Deserialize, Serialize};
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicU32, Ordering::SeqCst};
@@ -54,7 +55,7 @@ fn function_key(vk: u8) -> bool {
 impl Hotkey {
     pub fn label(self) -> String {
         let mut s = String::new();
-        for (bit, name) in [(CTRL, "Ctrl + "), (WIN, "Win + "), (ALT, "Alt + "), (SHIFT, "Maj + ")] {
+        for (bit, name) in [(CTRL, "Ctrl + "), (WIN, "Win + "), (ALT, "Alt + "), (SHIFT, pick("Maj + ", "Shift + "))] {
             if self.mods & bit != 0 {
                 s += name;
             }
@@ -72,12 +73,12 @@ impl Hotkey {
     /// Pourquoi cette combinaison gênerait, le cas échéant.
     fn problem(self) -> Option<&'static str> {
         if function_key(self.vk) {
-            return (self.mods == 0 && self.vk < 0x7C).then_some("Ajoute Ctrl, Alt ou Maj à cette touche.");
+            return (self.mods == 0 && self.vk < 0x7C).then_some(pick("Ajoute Ctrl, Alt ou Maj à cette touche.", "Add Ctrl, Alt or Shift to this key."));
         }
         if self.mods & !SHIFT == 0 {
-            return Some("Ajoute Ctrl, Alt ou Win à cette touche.");
+            return Some(pick("Ajoute Ctrl, Alt ou Win à cette touche.", "Add Ctrl, Alt or Win to this key."));
         }
-        (self.mods & (CTRL | ALT) == CTRL | ALT).then_some("Ctrl + Alt sert à AltGr (@, #, €) : prends plutôt une touche F1 à F12.")
+        (self.mods & (CTRL | ALT) == CTRL | ALT).then_some(pick("Ctrl + Alt sert à AltGr (@, #, €) : prends plutôt une touche F1 à F12.", "Ctrl + Alt acts as AltGr (@, #, €): use a key from F1 to F12 instead."))
     }
 }
 

@@ -1,11 +1,12 @@
 //! Page « Flux d'air » : schéma du boîtier, prises de la carte mère et repérage.
 
-use crate::airflow::{self, balance, verdict, CaseFan, Sim, Source, CASE, IMAGE};
+use crate::airflow::{self, advice, balance, verdict, CaseFan, Plug, Sim, Source, CASE, IMAGE};
 use crate::cooling::TRIM_MAX;
 use crate::engine::Engine;
 use crate::fan_link::{HEADERS, TASK};
-use crate::{chart_ui, system};
-use crate::ui::{App, CoolItem, FanItem, HeaderItem, ZoneItem};
+use crate::lang::{self, percent, pick};
+use crate::ui::{App, CoolItem, FanItem, HeaderItem, TipItem, ZoneItem};
+use crate::{chart_ui, system, t};
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedPixelBuffer, VecModel};
 use std::sync::Arc;
 use std::time::Instant;
@@ -41,7 +42,7 @@ pub fn sync<T: Clone + PartialEq + 'static>(model: ModelRc<T>, items: Vec<T>, se
 
 fn label(source: Source) -> String {
     match source {
-        Source::Unknown => "prise inconnue".into(),
+        Source::Unknown => t!("prise inconnue", "unknown header"),
         Source::Header(i) => HEADERS.get(i as usize).copied().unwrap_or("?").into(),
         Source::Radiator => "H115i".into(),
     }
@@ -67,7 +68,7 @@ pub fn push(app: &App, engine: &Engine) {
                 Source::Header(i) => i as i32,
                 Source::Radiator => HEADERS.len() as i32,
             },
-            note: rpm.map_or(label(f.source), |r| format!("{r:.0} tr/min")).into(),
+            note: rpm.map_or(label(f.source), |r| t!("{r:.0} tr/min", "{r:.0} rpm")).into(),
             linked: testing >= 0 && f.source == Source::Header(testing as u8),
         }
     });
@@ -77,12 +78,13 @@ pub fn push(app: &App, engine: &Engine) {
         let (rpm, duty) = case.headers[i];
         HeaderItem {
             name: (*name).into(),
-            speed: if case.online { format!("{rpm} tr/min · {duty} %") } else { "–".into() }.into(),
+            speed: if case.online { t!("{rpm} tr/min · {duty} %", "{rpm} rpm · {duty}%") } else { "–".into() }.into(),
             fans: match n {
-                0 => "à repérer".into(),
-                1 => "1 ventilateur".into(),
-                n => format!("{n} ventilateurs").into(),
-            },
+                0 => t!("à repérer", "to identify"),
+                1 => t!("1 ventilateur", "1 fan"),
+                n => t!("{n} ventilateurs", "{n} fans"),
+            }
+            .into(),
         }
     });
     sync(app.get_air_headers(), headers.collect(), |m| app.set_air_headers(m));
@@ -95,9 +97,9 @@ pub fn push(app: &App, engine: &Engine) {
             i => Some(case.headers[i - 1]).filter(|_| case.online),
         };
         CoolItem {
-            names: if names.is_empty() { "Ventilateurs à repérer".into() } else { names.join(", ") }.into(),
+            names: if names.is_empty() { t!("Ventilateurs à repérer", "Fans to identify") } else { names.join(", ") }.into(),
             plug: label(source).into(),
-            speed: speed.map_or("–".into(), |(rpm, duty)| format!("{rpm} tr/min · {duty} %")).into(),
+            speed: speed.map_or("–".into(), |(rpm, duty)| t!("{rpm} tr/min · {duty} %", "{rpm} rpm · {duty}%")).into(),
             trim: cooling.trims[i] as f32,
             driven: if i == 0 { cooling.enabled && !cooling.targeted() } else { cfg.control },
         }
@@ -111,11 +113,31 @@ pub fn push(app: &App, engine: &Engine) {
     app.set_air_outdated(case.outdated);
     app.set_air_control(cfg.control);
     app.set_air_verdict(verdict(balance(&fans)).into());
-    app.set_air_message(if case.message.is_empty() { String::new() } else { format!("Prises de la carte mère : {}", case.message) }.into());
+    app.set_air_message(if case.message.is_empty() { String::new() } else { t!("Prises de la carte mère : {}", "Motherboard headers: {}", lang::show(&case.message)) }.into());
+    let plugs: Vec<Plug> = (0..HEADERS.len())
+        .filter(|_| cfg.control && case.online)
+        .map(|i| Plug { duty: case.headers[i].1, trim: cooling.trims[i + 1], speeds: cfg.speeds[i + 1] })
+        .collect();
+    let mut tips = advice(&fans, &plugs).into_iter().map(|t| {
+        let (row, trim) = t.trim.map_or((-1, 0), |(i, trim)| (i as i32 + 1, trim as i32));
+        // le bouton montre le changement, pas l'écart final
+        let action = t.trim.map_or(String::new(), |(i, to)| {
+            let step = to - plugs[i].trim;
+            format!("{} {}{}", HEADERS[i], if step > 0 { "+" } else { "−" }, percent(step.abs()))
+        });
+        TipItem { text: t.text.into(), row, trim, action: action.into() }
+    }).collect::<Vec<_>>();
+    // un calibrage ou un repérage change les vitesses : les conseils attendent
+    if case.sweep.is_some() || case.test.is_some() {
+        tips = app.get_air_tips().iter().collect();
+    } else if tips.is_empty() {
+        tips.push(TipItem { text: pick("Rien à changer : l'air suit un bon trajet.", "Nothing to change: air follows a good path.").into(), row: -1, ..Default::default() });
+    }
+    sync(app.get_air_tips(), tips, |m| app.set_air_tips(m));
     let missing = case.message.contains(TASK) || case.message.contains("non installé");
     app.set_air_missing(missing);
     if missing {
-        app.set_air_message("Lueur n'a pas encore accès à ces prises. Windows va demander une autorisation, une seule fois.".into());
+        app.set_air_message(pick("Lueur n'a pas encore accès à ces prises. Windows va demander une autorisation, une seule fois.", "Lueur does not have access to these headers yet. Windows will ask for permission, only once.").into());
     }
     let left = case.test.map(|t| t.1.saturating_duration_since(Instant::now()).as_secs() + 1);
     app.set_air_test_running(left.is_some());
@@ -123,10 +145,10 @@ pub fn push(app: &App, engine: &Engine) {
         let rpm = case.headers[testing as usize].0;
         app.set_air_test_text(
             match left {
-                _ if !case.online => format!("{name} : assistant indisponible."),
-                Some(s) if rpm > 0 => format!("{name} ralentit : {rpm} tr/min. Encore {s} s."),
-                Some(s) => format!("{name} est à l'arrêt. Encore {s} s."),
-                None => format!("{name} est repartie : {rpm} tr/min."),
+                _ if !case.online => t!("{name} : assistant indisponible.", "{name}: helper unavailable."),
+                Some(s) if rpm > 0 => t!("{name} ralentit : {rpm} tr/min. Encore {s} s.", "{name} is slowing down: {rpm} rpm. {s} s left."),
+                Some(s) => t!("{name} est à l'arrêt. Encore {s} s.", "{name} has stopped. {s} s left."),
+                None => t!("{name} est repartie : {rpm} tr/min.", "{name} is spinning again: {rpm} rpm."),
             }
             .into(),
         );

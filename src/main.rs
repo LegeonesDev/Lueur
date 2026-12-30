@@ -21,6 +21,7 @@ mod fan_link;
 mod history;
 mod hotkeys;
 mod journal;
+mod lang;
 mod ram_link;
 mod share;
 mod signed;
@@ -44,7 +45,9 @@ fn main() {
         "--quitter" => return Signal::new(QUIT).raise(),
         _ => {}
     }
+    lang::set(lang::Lang::Auto); // pour les noms d'origine des réglages neufs
     let mut config = config::Config::load();
+    lang::set(config.lang);
     let command = match command::parse(&args, &config) {
         Some(Err(e)) => {
             system::console();

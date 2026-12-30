@@ -7,6 +7,8 @@ use crate::care::{Care, ALL};
 use crate::cooling::GOALS;
 use crate::engine::Engine;
 use crate::fan_link::HEADERS;
+use crate::lang::{self, decimal, percent, pick};
+use crate::t;
 use crate::target::Loop;
 use crate::ui::{App, CalItem, CareItem};
 use crate::{history, system};
@@ -21,24 +23,24 @@ fn band(duty: f32) -> (u8, u8) {
 }
 
 fn goal_text(name: &str, state: Option<Loop>, goal: f32) -> String {
-    let Some(l) = state else { return format!("{name} : pas de mesure.") };
-    let t = format!("{name} à {:.0} °C", l.temp);
+    let Some(l) = state else { return t!("{name} : pas de mesure.", "{name}: no reading.") };
+    let t = t!("{name} à {:.0} °C", "{name} at {:.0} °C", l.temp);
     if l.idle {
-        format!("{t}, sous la cible : ventilateurs au minimum.")
+        t!("{t}, sous la cible : ventilateurs au minimum.", "{t}, below target: fans at minimum.")
     } else if l.stuck {
-        format!("{t} : cible trop basse, même à {:.0} %. Monte-la un peu.", l.duty)
+        t!("{t} : cible trop basse, même à {:.0} %. Monte-la un peu.", "{t}: target too low, even at {:.0}%. Raise it a little.", l.duty)
     } else if (l.temp - goal).abs() < 1.0 {
-        format!("{t} : cible tenue à {:.0} %.", l.duty)
+        t!("{t} : cible tenue à {:.0} %.", "{t}: target held at {:.0}%.", l.duty)
     } else if l.temp < goal {
-        format!("{t} : il y a de la marge, ça ralentit ({:.0} %).", l.duty)
+        t!("{t} : il y a de la marge, ça ralentit ({:.0} %).", "{t}: some headroom, slowing down ({:.0}%).", l.duty)
     } else {
-        format!("{t} : au-dessus de la cible, ça accélère ({:.0} %).", l.duty)
+        t!("{t} : au-dessus de la cible, ça accélère ({:.0} %).", "{t}: above target, speeding up ({:.0}%).", l.duty)
     }
 }
 
 fn signed(v: f32) -> String {
     let v = if v.abs() < 0.05 { 0.0 } else { v };
-    format!("{}{v:.1} °C", if v > 0.0 { "+" } else { "" }).replace('.', ",")
+    format!("{}{} °C", if v > 0.0 { "+" } else { "" }, decimal(v))
 }
 
 fn care_rows(c: &Care, now: u64) -> Vec<CareItem> {
@@ -48,10 +50,10 @@ fn care_rows(c: &Care, now: u64) -> Vec<CareItem> {
             let (drift, gain) = (c.drift(w, now), c.gain(w));
             let (value, note, high) = match (drift, gain, c.learning(now)) {
                 (Some(d), ..) if c.high(w, d) => (signed(d), w.advice(), true),
-                (Some(d), ..) => (signed(d), "Comme d'habitude, à effort égal.", false),
-                (None, Some(g), _) => (signed(g), "Par rapport à avant le nettoyage.", false),
-                (None, None, Some(_)) => ("–".into(), "Référence en cours.", false),
-                (None, None, None) => ("–".into(), "Pas encore assez de moments comparables.", false),
+                (Some(d), ..) => (signed(d), pick("Comme d'habitude, à effort égal.", "As usual, for the same load."), false),
+                (None, Some(g), _) => (signed(g), pick("Par rapport à avant le nettoyage.", "Compared with before cleaning."), false),
+                (None, None, Some(_)) => ("–".into(), pick("Référence en cours.", "Baseline in progress."), false),
+                (None, None, None) => ("–".into(), pick("Pas encore assez de moments comparables.", "Not enough comparable moments yet."), false),
             };
             CareItem { name: w.name().into(), value: value.into(), note: note.into(), high }
         })
@@ -60,35 +62,35 @@ fn care_rows(c: &Care, now: u64) -> Vec<CareItem> {
     let slow = (0..FANS).filter(|i| c.slow(*i)).count();
     let worst = paces.iter().copied().fold(f32::INFINITY, f32::min);
     let (value, note) = match (paces.is_empty(), slow) {
-        (true, _) => ("–".into(), "Lance d'abord le calibrage, puis laisse tourner une heure.".into()),
-        (_, 0) => (format!("{:.0} %", worst.min(1.0) * 100.0), "De leur vitesse au calibrage.".into()),
-        (_, n) => (format!("{:.0} %", worst * 100.0), format!("{n} plus lent{} qu'au calibrage : poussière ou usure.", if n > 1 { "s" } else { "" })),
+        (true, _) => ("–".into(), t!("Lance d'abord le calibrage, puis laisse tourner une heure.", "Run the calibration first, then let it run for an hour.")),
+        (_, 0) => (percent((worst.min(1.0) * 100.0).round()), t!("De leur vitesse au calibrage.", "Of their speed at calibration.")),
+        (_, n) => (percent((worst * 100.0).round()), t!("{n} plus lent{} qu'au calibrage : poussière ou usure.", "{n} slower than at calibration{}: dust or wear.", if n > 1 { pick("s", "") } else { "" })),
     };
-    rows.push(CareItem { name: "Ventilateurs".into(), value: value.into(), note: note.into(), high: slow > 0 });
+    rows.push(CareItem { name: pick("Ventilateurs", "Fans").into(), value: value.into(), note: note.into(), high: slow > 0 });
     rows
 }
 
 fn date(at: u64) -> String {
     let t = system::local_time(at);
-    format!("{:02}/{:02}/{}", t[3], t[1], t[0])
+    if lang::en() { format!("{}-{:02}-{:02}", t[0], t[1], t[3]) } else { format!("{:02}/{:02}/{}", t[3], t[1], t[0]) }
 }
 
 pub fn push(app: &App, engine: &Engine) {
     let (cfg, case, now) = (engine.config(), engine.case.state(), history::now());
     let goals = cfg.cooling.goals();
-    let mut lines = vec![goal_text("Liquide", case.target.liquid, goals[0])];
+    let mut lines = vec![goal_text(pick("Liquide", "Coolant"), case.target.liquid, goals[0])];
     if cfg.airflow.control {
-        lines.push(goal_text("Carte graphique", case.target.card, goals[1]));
+        lines.push(goal_text(pick("Carte graphique", "Graphics card"), case.target.card, goals[1]));
     }
     if case.sweep.is_some() {
-        lines = vec!["Calibrage en cours, la cible reprend ensuite.".into()];
+        lines = vec![t!("Calibrage en cours, la cible reprend ensuite.", "Calibration running, the target resumes afterwards.")];
     }
     app.set_goal_text(if !cfg.cooling.targeted() || !cfg.cooling.enabled { String::new() } else { lines.join("\n") }.into());
 
     let rows = engine.care(|c| {
         app.set_care_since(match c.learning(now) {
-            Some(d) => format!("Référence depuis le {}, encore {d} jour{}.", date(c.start), if d > 1 { "s" } else { "" }),
-            None => format!("Comparé aux deux semaines après le {}.", date(c.start)),
+            Some(d) => t!("Référence depuis le {}, encore {d} jour{}.", "Baseline since {}, {d} day{} left.", date(c.start), if d > 1 { "s" } else { "" }),
+            None => t!("Comparé aux deux semaines après le {}.", "Compared with the two weeks after {}.", date(c.start)),
         }.into());
         care_rows(c, now)
     });
@@ -99,18 +101,18 @@ pub fn push(app: &App, engine: &Engine) {
         let avoid = if i == 0 { None } else { cfg.airflow.avoid[i - 1] };
         CalItem {
             name: row_name(engine, i).into(),
-            text: speeds.map_or("Pas encore mesuré".into(), |s| s.text()).into(),
-            avoid: avoid.map_or(String::new(), |(a, b)| format!("évite {a} à {b} %")).into(),
+            text: speeds.map_or(t!("Pas encore mesuré", "Not measured yet"), |s| s.text()).into(),
+            avoid: avoid.map_or(String::new(), |(a, b)| t!("évite {a} à {b} %", "avoids {a} to {b}%")).into(),
         }
     });
     sync(app.get_cal_fans(), items.collect(), |m| app.set_cal_fans(m));
     app.set_cal_running(case.sweep.is_some());
     app.set_cal_progress(case.sweep.as_ref().map_or(0.0, |s| s.progress()));
-    app.set_cal_text(case.sweep.as_ref().map_or(case.sweep_text.clone(), |s| format!("Mesure à {} %…", s.duty())).into());
+    app.set_cal_text(case.sweep.as_ref().map_or(lang::show(&case.sweep_text), |s| t!("Mesure à {} %…", "Measuring at {}%…", s.duty())).into());
     match case.listen {
         Some((h, d, _)) => {
             let rpm = case.headers[h].0;
-            app.set_listen_text(format!("{d} % : {rpm} tr/min").into());
+            app.set_listen_text(t!("{d} % : {rpm} tr/min", "{d}%: {rpm} rpm").into());
         }
         // arrêt automatique, ou PC trop chaud
         None if app.get_listening() >= 0 => app.set_listening(-1),

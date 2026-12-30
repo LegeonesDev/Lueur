@@ -1,0 +1,659 @@
+# Textes anglais de ui/app.slint. Le français est dans le fichier Slint lui-même.
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+
+msgid " %"
+msgstr "%"
+
+msgid " °C : "
+msgstr " °C: "
+
+msgid " disponible"
+msgstr " available"
+
+msgid " est disponible"
+msgstr " is available"
+
+msgid " j"
+msgstr " d"
+
+msgid "30 j"
+msgstr "30 d"
+
+msgid "à"
+msgstr "to"
+
+msgid "à autoriser"
+msgstr "needs access"
+
+msgid "À l'arrêt…"
+msgstr "Stopped…"
+
+msgid "Accès aux prises de la carte mère à autoriser dans Flux d'air."
+msgstr "Access to the motherboard headers must be allowed in Airflow."
+
+msgid "Actif"
+msgstr "Active"
+
+msgid "Activer"
+msgstr "Activate"
+
+msgid "Afficher"
+msgstr "Show"
+
+msgid "Ajouter"
+msgstr "Add"
+
+msgid "Ajouter un horaire"
+msgstr "Add a time slot"
+
+msgid "Ajouter un ventilateur"
+msgstr "Add a fan"
+
+msgid "Annuler"
+msgstr "Cancel"
+
+msgid "Appareils"
+msgstr "Devices"
+
+msgid "Appliquer : "
+msgstr "Apply: "
+
+msgid "Appuie sur les touches…"
+msgstr "Press the keys…"
+
+msgid "Arrêter"
+msgstr "Stop"
+
+msgid "Arrêter le repérage"
+msgstr "Stop identifying"
+
+msgid "Arrière"
+msgstr "Back"
+
+msgid "Aucun"
+msgstr "None"
+
+msgid "Aucun autre logiciel RGB en cours d'exécution."
+msgstr "No other RGB software is running."
+
+msgid "Aussi des jeux"
+msgstr "Also games"
+
+msgid "Autoriser l'accès"
+msgstr "Allow access"
+
+msgid "Autre…"
+msgstr "Other…"
+
+msgid "Autres marques, avec OpenRGB"
+msgstr "Other brands, through OpenRGB"
+
+msgid "Batterie de la souris : "
+msgstr "Mouse battery: "
+
+msgid "Bleu"
+msgstr "Blue"
+
+msgid "Boîtier"
+msgstr "Case"
+
+msgid "Branché sur"
+msgstr "Connected to"
+
+msgid "Calibrage"
+msgstr "Calibration"
+
+msgid "Calibrage…"
+msgstr "Calibrating…"
+
+msgid "Calibrer"
+msgstr "Calibrate"
+
+msgid "Carte graphique"
+msgstr "Graphics card"
+
+msgid "Ce n'est pas un jeu"
+msgstr "This is not a game"
+
+msgid "Ce profil est actif : tes changements s'appliquent tout de suite."
+msgstr "This profile is active: your changes apply right away."
+
+msgid "Ce profil n'est pas actif : tes changements sont enregistrés, sans toucher aux réglages en cours."
+msgstr "This profile is not active: your changes are saved without touching the current settings."
+
+msgid "Celle de Windows"
+msgstr "Same as Windows"
+
+msgid "Changer de profil à certaines heures"
+msgstr "Switch profile at set times"
+
+msgid "Changer de profil selon le jeu ou le logiciel"
+msgstr "Switch profile depending on the game or program"
+
+msgid "Cherche la vitesse qui résonne ou qui siffle : Lueur sautera cette plage. "
+msgstr "Find the speed that hums or whistles: Lueur will skip that range. "
+
+msgid "Chercher les mises à jour chaque jour"
+msgstr "Check for updates every day"
+
+msgid "Choisir"
+msgstr "Choose"
+
+msgid "Cible"
+msgstr "Target"
+
+msgid "Clique sur un élément pour le sélectionner, glisse-le pour le déplacer."
+msgstr "Click an item to select it, drag it to move it."
+
+msgid "Commande"
+msgstr "Command"
+
+msgid "Commande pour un Stream Deck ou un script"
+msgstr "Command for a Stream Deck or a script"
+
+msgid "Confirmer ?"
+msgstr "Confirm?"
+
+msgid "Conseils"
+msgstr "Advice"
+
+msgid "Couleur"
+msgstr "Colour"
+
+msgid "Couleur 1"
+msgstr "Colour 1"
+
+msgid "Couleur 2"
+msgstr "Colour 2"
+
+msgid "Couleur affichée"
+msgstr "Colour shown"
+
+msgid "Couleurs"
+msgstr "Colours"
+
+msgid "Couleurs : "
+msgstr "Colours: "
+
+msgid "De"
+msgstr "From"
+
+msgid "Début"
+msgstr "Start"
+
+msgid "Démarrer avec Windows"
+msgstr "Start with Windows"
+
+msgid "Démarrer avec Windows, dans la zone de notification"
+msgstr "Start with Windows, in the notification area"
+
+msgid "Direction"
+msgstr "Direction"
+
+msgid "Disposition"
+msgstr "Layout"
+
+msgid "Disposition d'origine"
+msgstr "Default layout"
+
+msgid "Écart "
+msgstr "Offset "
+
+msgid "Écart ajouté à la courbe, jamais sous 30 % (20 % pour le H115i). Les baisses s'effacent quand ça chauffe."
+msgstr "Offset added to the curve, never below 30% (20% for the H115i). Reductions fade out when things get hot."
+
+msgid "Écarts propres à ce profil"
+msgstr "Offsets for this profile"
+
+msgid "Écouter"
+msgstr "Listen"
+
+msgid "Écris l'heure comme 23:30."
+msgstr "Write the time like 23:30."
+
+msgid "Effets"
+msgstr "Effects"
+
+msgid "Enregistrer"
+msgstr "Save"
+
+msgid "Enregistrer les réglages actuels (lumières et refroidissement) dans un profil. Un nom déjà utilisé est remplacé."
+msgstr "Save the current settings (lights and cooling) as a profile. An existing name is replaced."
+
+msgid "Enregistrer…"
+msgstr "Save…"
+
+msgid "Envoie leur modèle, leurs zones et leurs modes à lueur.legeones.fr. Ni ton nom, ni numéro de série."
+msgstr "Sends their model, zones and modes to lueur.legeones.fr. Neither your name nor any serial number."
+
+msgid "Équilibré"
+msgstr "Balanced"
+
+msgid "Équilibrée"
+msgstr "Balanced"
+
+msgid "Essayer"
+msgstr "Try it"
+
+msgid "Estimation d'après le sens, la taille et la vitesse des ventilateurs. Bleu : air frais, orange : air chauffé."
+msgstr "Estimate based on fan direction, size and speed. Blue: fresh air, orange: heated air."
+
+msgid "Éteindre les lumières quand le PC est verrouillé"
+msgstr "Turn the lights off when the PC is locked"
+
+msgid "Éteindre quand le PC est verrouillé"
+msgstr "Turn off when the PC is locked"
+
+msgid "Éviter cette vitesse"
+msgstr "Avoid this speed"
+
+msgid "Façade"
+msgstr "Front"
+
+msgid "Faire aussi clignoter la souris en rouge"
+msgstr "Also blink the mouse in red"
+
+msgid "Faire clignoter la souris"
+msgstr "Blink the mouse"
+
+msgid "Ferme-les si des couleurs clignotent ou reviennent toutes seules."
+msgstr "Close them if colours flicker or come back by themselves."
+
+msgid "Fin"
+msgstr "End"
+
+msgid "Flux d'air"
+msgstr "Airflow"
+
+msgid "Garder mes changements"
+msgstr "Keep my changes"
+
+msgid "Historique"
+msgstr "History"
+
+msgid "Il entre"
+msgstr "In"
+
+msgid "Il peut reprendre la main sur la souris."
+msgstr "It may take over the mouse."
+
+msgid "Il sort"
+msgstr "Out"
+
+msgid "Importer…"
+msgstr "Import…"
+
+msgid "Inconnu"
+msgstr "Unknown"
+
+msgid "Installer OpenRGB"
+msgstr "Install OpenRGB"
+
+msgid "J'ai nettoyé"
+msgstr "I cleaned it"
+
+msgid "Jamais"
+msgstr "Never"
+
+msgid "Jamais pendant un jeu ni en plein écran. Le refroidissement continue."
+msgstr "Never during a game or in full screen. Cooling keeps running."
+
+msgid "Jeu en cours : "
+msgstr "Current game: "
+
+msgid "Jeu ou logiciel"
+msgstr "Game or program"
+
+msgid "L'éclairage dynamique de Windows est actif"
+msgstr "Windows Dynamic Lighting is on"
+
+msgid "La courbe Perso se dessine dans Refroidissement, quand ce profil est actif."
+msgstr "The Custom curve is drawn in Cooling, while this profile is active."
+
+msgid "Lancer le calibrage"
+msgstr "Start calibration"
+
+msgid "Langue"
+msgstr "Language"
+
+msgid "Largeur"
+msgstr "Width"
+
+msgid "Le BIOS décide pour l'instant."
+msgstr "The BIOS decides for now."
+
+msgid "Le désactiver"
+msgstr "Turn it off"
+
+msgid "Le H115i ne répond pas pour l'instant. Il continue avec sa dernière courbe."
+msgstr "The H115i is not answering for now. It keeps running on its last curve."
+
+msgid "Les allumer"
+msgstr "Turn them on"
+
+msgid "Les éteindre sans activité"
+msgstr "Turn them off when idle"
+
+msgid "Les jeux Steam, Epic, EA, Xbox, Riot et ceux connus de Windows sont reconnus. Tes réglages reviennent quand le programme se ferme."
+msgstr "Steam, Epic, EA, Xbox and Riot games are recognised, as well as those Windows knows. Your settings come back when the program closes."
+
+msgid "Les lumières sont éteintes : clique sur un élément pour l'allumer en blanc et le repérer."
+msgstr "The lights are off: click an item to light it in white and find it."
+
+msgid "Les lumières sont éteintes."
+msgstr "The lights are off."
+
+msgid "Liquide"
+msgstr "Coolant"
+
+msgid "Liquide "
+msgstr "Coolant "
+
+msgid "Logiciels qui peuvent entrer en conflit : "
+msgstr "Programs that may conflict: "
+
+msgid "Lueur cherche la vitesse la plus basse qui tient ces températures : le radiateur suit le liquide, le boîtier suit la carte graphique. Si une température s'éloigne trop, tout accélère."
+msgstr "Lueur looks for the lowest speed that holds these temperatures: the radiator follows the coolant, the case follows the graphics card. If a temperature drifts too far, everything speeds up."
+
+msgid "Lueur pilote ces prises"
+msgstr "Lueur controls these headers"
+
+msgid "Lueur pilote le H115i"
+msgstr "Lueur controls the H115i"
+
+msgid "Lueur pilote les prises SYS_FAN"
+msgstr "Lueur controls the SYS_FAN headers"
+
+msgid "Lumières"
+msgstr "Lights"
+
+msgid "Lumières du profil"
+msgstr "Profile lights"
+
+msgid "Luminosité"
+msgstr "Brightness"
+
+msgid "maintenant"
+msgstr "now"
+
+msgid "Masquer"
+msgstr "Hide"
+
+msgid "Masqués ("
+msgstr "Hidden ("
+
+msgid "Maximale"
+msgstr "Maximum"
+
+msgid "Mesure la vitesse de chaque ventilateur, de 100 à 30 %. Deux minutes environ, et ça s'entend. À faire au repos."
+msgstr "Measures the speed of each fan, from 100 to 30%. About two minutes, and you will hear it. Best done while the PC is idle."
+
+msgid "Mettre à jour"
+msgstr "Update"
+
+msgid "Mise à jour "
+msgstr "Update "
+
+msgid "Modifier"
+msgstr "Edit"
+
+msgid "monjeu.exe, autre.exe"
+msgstr "mygame.exe, other.exe"
+
+msgid "Ne rien éviter"
+msgstr "Avoid nothing"
+
+msgid "Nom de l'élément"
+msgstr "Item name"
+
+msgid "Nom du profil"
+msgstr "Profile name"
+
+msgid "Nom du ventilateur"
+msgstr "Fan name"
+
+msgid "Oui"
+msgstr "Yes"
+
+msgid "Ouvrir Lueur"
+msgstr "Open Lueur"
+
+msgid "Par exemple Ctrl + Alt + F1. Échap pour annuler."
+msgstr "For example Ctrl + Alt + F1. Esc to cancel."
+
+msgid "Pas des jeux"
+msgstr "Not games"
+
+msgid "Passe la souris sur le graphique pour lire une valeur. Un trou : Lueur était fermé."
+msgstr "Hover over the chart to read a value. A gap means Lueur was closed."
+
+msgid "Pendant un jeu, l'avis de batterie attend la fin, sauf à 10 %."
+msgstr "During a game, the battery notice waits until the end, except at 10%."
+
+msgid "Performance"
+msgstr "Performance"
+
+msgid "Perso"
+msgstr "Custom"
+
+msgid "Pilote les lumières des appareils que Lueur ne connaît pas. OpenRGB tourne alors en plus, sans fenêtre."
+msgstr "Controls the lights of devices Lueur does not know. OpenRGB then runs as well, without a window."
+
+msgid "Piloter le refroidissement"
+msgstr "Control the cooling"
+
+msgid "Piloter les autres marques avec OpenRGB"
+msgstr "Control other brands through OpenRGB"
+
+msgid "Piloter les prises de la carte mère"
+msgstr "Control the motherboard headers"
+
+msgid "Place les éléments comme dans ton installation : les effets traversent ce plan."
+msgstr "Place the items as they are in your setup: effects travel across this plan."
+
+msgid "Pompe"
+msgstr "Pump"
+
+msgid "Pompe ou ventilateur arrêté, liquide trop chaud, H115i qui ne répond plus."
+msgstr "Pump or fan stopped, coolant too hot, H115i no longer answering."
+
+msgid "Pour suivre aussi le processeur, l'accès doit être mis à jour (une autorisation)."
+msgstr "To follow the processor too, access must be updated (one permission)."
+
+msgid "Pour tous les jeux"
+msgstr "For all games"
+
+msgid "Prévenir d'une panne de refroidissement"
+msgstr "Warn about cooling failures"
+
+msgid "Prévenir quand la batterie de la souris baisse"
+msgstr "Warn when the mouse battery runs low"
+
+msgid "Prise suivante"
+msgstr "Next header"
+
+msgid "Prises de la carte mère"
+msgstr "Motherboard headers"
+
+msgid "Prises SYS_FAN, selon la carte graphique. Le processeur compte aussi : le plus chaud décide. Glisse un point pour créer ta courbe Perso."
+msgstr "SYS_FAN headers, following the graphics card. The processor counts too: the hottest one decides. Drag a point to make your Custom curve."
+
+msgid "Processeur"
+msgstr "Processor"
+
+msgid "Profil automatique selon le jeu ou le logiciel"
+msgstr "Automatic profile for games and programs"
+
+msgid "Profil de ce programme"
+msgstr "Profile for this program"
+
+msgid "Profil de cet horaire"
+msgstr "Profile for this time slot"
+
+msgid "Profils"
+msgstr "Profiles"
+
+msgid "programme.exe"
+msgstr "program.exe"
+
+msgid "Programmes à ignorer"
+msgstr "Programs to ignore"
+
+msgid "Programmes à traiter comme des jeux"
+msgstr "Programs to treat as games"
+
+msgid "Puissance écoutée"
+msgstr "Power being tested"
+
+msgid "Quitter"
+msgstr "Quit"
+
+msgid "Raccourci"
+msgstr "Shortcut"
+
+msgid "Raccourci pour allumer ou éteindre"
+msgstr "Shortcut to turn them on or off"
+
+msgid "Radiateur"
+msgstr "Radiator"
+
+msgid "Recommencer la référence de deux semaines ?"
+msgstr "Restart the two-week baseline?"
+
+msgid "Refroidissement"
+msgstr "Cooling"
+
+msgid "Refroidissement du profil"
+msgstr "Profile cooling"
+
+msgid "Regarde dans le boîtier et clique, sur le schéma, chaque ventilateur qui s'arrête ou ralentit. S'il n'y est pas encore, ajoute-le."
+msgstr "Look inside the case and click, on the diagram, each fan that stops or slows down. If it is not there yet, add it."
+
+msgid "Réglages"
+msgstr "Settings"
+
+msgid "Relancer l'arrêt"
+msgstr "Stop it again"
+
+msgid "Repérage "
+msgstr "Identifying "
+
+msgid "Repérer les ventilateurs"
+msgstr "Identify the fans"
+
+msgid "Reprendre les réglages en cours"
+msgstr "Copy the current settings"
+
+msgid "Retirer"
+msgstr "Remove"
+
+msgid "Retirer du schéma"
+msgstr "Remove from diagram"
+
+msgid "Retour"
+msgstr "Back"
+
+msgid "Rouge"
+msgstr "Red"
+
+msgid "Saturation"
+msgstr "Saturation"
+
+msgid "Sauf pour"
+msgstr "Except for"
+
+msgid "Sauvegarde de tous les réglages"
+msgstr "Backup of all settings"
+
+msgid "Selon la température du liquide. Glisse un point pour créer ta courbe Perso. Au-dessus de 55 °C, tout passe au maximum."
+msgstr "Follows the coolant temperature. Drag a point to make your Custom curve. Above 55 °C, everything goes to maximum."
+
+msgid "Sens de l'air"
+msgstr "Air direction"
+
+msgid "Seul l'élément sélectionné est allumé. Clique dans le vide pour tout rallumer."
+msgstr "Only the selected item is lit. Click an empty spot to light everything again."
+
+msgid "Signaler ces modèles, pour que Lueur les gère un jour lui-même"
+msgstr "Report these models, so that Lueur can support them itself one day"
+
+msgid "Signaler les modèles non gérés"
+msgstr "Report unsupported models"
+
+msgid "Silencieuse"
+msgstr "Quiet"
+
+msgid "Silencieux"
+msgstr "Quiet"
+
+msgid "Souris"
+msgstr "Mouse"
+
+msgid "Souris "
+msgstr "Mouse "
+
+msgid "Suivi"
+msgstr "Tracking"
+
+msgid "Supprimer"
+msgstr "Delete"
+
+msgid "Taille"
+msgstr "Size"
+
+msgid "Teinte"
+msgstr "Hue"
+
+msgid "Terminé"
+msgstr "Done"
+
+msgid "Terminer"
+msgstr "Finish"
+
+msgid "Tous les appareils affichent la même couleur. Règle celui-ci jusqu'à ce qu'il ressemble aux autres : commence par le blanc, puis vérifie les autres teintes."
+msgstr "All devices show the same colour. Adjust this one until it looks like the others: start with white, then check the other hues."
+
+msgid "Tous les jours. Ensuite, tes réglages d'avant reviennent. Un jeu passe avant l'horaire."
+msgstr "Every day. Your previous settings come back afterwards. A game takes priority over the schedule."
+
+msgid "Tous les ventilateurs"
+msgstr "All fans"
+
+msgid "Tout à zéro"
+msgstr "Reset all"
+
+msgid "Tout est éteint avec ce profil."
+msgstr "Everything is off with this profile."
+
+msgid "tr/min"
+msgstr "rpm"
+
+msgid "Trop jaune : baisse le rouge et le vert. Trop vert : baisse le vert. Trop rose : baisse le rouge. Trop bleu : baisse le bleu."
+msgstr "Too yellow: lower red and green. Too green: lower green. Too pink: lower red. Too blue: lower blue."
+
+msgid "Valeurs d'origine"
+msgstr "Default values"
+
+msgid "Ventilateurs"
+msgstr "Fans"
+
+msgid "Ventilation"
+msgstr "Fans"
+
+msgid "Vérifier"
+msgstr "Check"
+
+msgid "Vert"
+msgstr "Green"
+
+msgid "Vitesse"
+msgstr "Speed"
+
+msgid "Vitesse selon le profil et les températures. Le BIOS reprend la main si Lueur se ferme."
+msgstr "Speed follows the profile and the temperatures. The BIOS takes over again if Lueur closes."
+
+msgid "Voir ce qui part"
+msgstr "See what is sent"

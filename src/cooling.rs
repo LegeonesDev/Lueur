@@ -1,6 +1,8 @@
 //! Courbes de ventilation et sécurités. La courbe du radiateur est exécutée par le
 //! H115i lui-même : il continue de refroidir même si l'app est fermée ou plante.
 
+use crate::lang::pick;
+use crate::t;
 use serde::{Deserialize, Serialize};
 
 pub const CURVE_POINTS: usize = 7;
@@ -105,9 +107,9 @@ impl CoolingConfig {
 
     pub fn name(&self) -> String {
         match self.kind() {
-            CUSTOM => "Perso".into(),
-            TARGET => format!("Cible {:.0} °C", self.goals()[0]),
-            i => PRESETS[i].0.into(),
+            CUSTOM => t!("Perso", "Custom"),
+            TARGET => t!("Cible {:.0} °C", "Target {:.0} °C", self.goals()[0]),
+            i => pick(PRESETS[i].0, ["Quiet", "Balanced", "Performance"][i]).into(),
         }
     }
 

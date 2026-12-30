@@ -5,7 +5,7 @@
 use crate::devices::sys::HIDE_CONSOLE;
 use crate::engine::Engine;
 use crate::ui::App;
-use crate::{journal, signed, tray};
+use crate::{journal, lang, signed, t, tray};
 use anyhow::{bail, ensure, Context, Result};
 use serde::Deserialize;
 use std::os::windows::process::CommandExt;
@@ -31,6 +31,14 @@ struct Release {
     signature: String,
     #[serde(default)]
     notes: Vec<String>,
+    #[serde(default)]
+    notes_en: Vec<String>,
+}
+
+impl Release {
+    fn notes(&self) -> &[String] {
+        if lang::en() && !self.notes_en.is_empty() { &self.notes_en } else { &self.notes }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -219,18 +227,18 @@ pub fn push(app: &App) {
     let s = state();
     let found = s.found.as_ref();
     let text = match &s.step {
-        Step::Checking => "Recherche en cours…".into(),
-        Step::Downloading(n) => format!("Téléchargement : {n} %"),
-        Step::Installing => "Installation, Lueur va redémarrer…".into(),
-        Step::Failed(e) => e.clone(),
-        Step::Installed if found.is_none() => "Mise à jour installée.".into(),
-        _ if found.is_some() => "Tes réglages sont conservés, Lueur redémarre tout seul.".into(),
+        Step::Checking => t!("Recherche en cours…", "Checking…"),
+        Step::Downloading(n) => t!("Téléchargement : {n} %", "Downloading: {n}%"),
+        Step::Installing => t!("Installation, Lueur va redémarrer…", "Installing, Lueur will restart…"),
+        Step::Failed(e) => lang::show(e),
+        Step::Installed if found.is_none() => t!("Mise à jour installée.", "Update installed."),
+        _ if found.is_some() => t!("Tes réglages sont conservés, Lueur redémarre tout seul.", "Your settings are kept, Lueur restarts by itself."),
         Step::Unknown => String::new(),
-        _ => "Lueur est à jour.".into(),
+        _ => t!("Lueur est à jour.", "Lueur is up to date."),
     };
     app.set_update_text(text.into());
     app.set_update_version(found.map_or("", |r| &r.version).into());
-    app.set_update_notes(found.map_or(String::new(), |r| r.notes.iter().map(|n| format!("•  {n}")).collect::<Vec<_>>().join("\n")).into());
+    app.set_update_notes(found.map_or(String::new(), |r| r.notes().iter().map(|n| format!("•  {n}")).collect::<Vec<_>>().join("\n")).into());
     app.set_update_busy(matches!(s.step, Step::Checking | Step::Downloading(_) | Step::Installing));
 }
 

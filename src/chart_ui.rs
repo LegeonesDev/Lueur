@@ -4,7 +4,8 @@ use crate::airflow_ui::sync;
 use crate::cooling::{interpolate, Which};
 use crate::engine::Engine;
 use crate::history::{self, Cell, POINTS, STEPS};
-use crate::system;
+use crate::lang::{self, pick};
+use crate::{system, t};
 use crate::ui::{App, CurvePoint};
 use slint::{ComponentHandle, ModelRc, VecModel};
 use std::sync::Arc;
@@ -73,22 +74,22 @@ fn read(cells: &[Cell], now: u64, x: f32, span: usize) -> String {
     let at = now / STEPS[span] - back;
     let t = system::local_time(at * STEPS[span]);
     let when = match (span, back * STEPS[0]) {
-        (0, s @ 0..=59) => format!("Il y a {s} s"),
-        (0, s) => format!("Il y a {} min", s / 60),
-        (1, _) => format!("À {:02}:{:02}", t[4], t[5]),
-        _ => format!("Le {:02}/{:02} vers {} h", t[3], t[1], t[4]),
+        (0, s @ 0..=59) => t!("Il y a {s} s", "{s} s ago"),
+        (0, s) => t!("Il y a {} min", "{} min ago", s / 60),
+        (1, _) => t!("À {:02}:{:02}", "At {:02}:{:02}", t[4], t[5]),
+        _ => if lang::en() { format!("{:02}-{:02} around {}:00", t[1], t[3], t[4]) } else { format!("Le {:02}/{:02} vers {} h", t[3], t[1], t[4]) },
     };
     // la case exacte, sinon sa voisine
     let near = if span == 0 { 2 } else { 0 };
     let Some(c) = cells.iter().rev().filter(|c| c.at.abs_diff(at) <= near).min_by_key(|c| c.at.abs_diff(at)) else {
-        return format!("{when} : pas de mesure.");
+        return t!("{when} : pas de mesure.", "{when}: no reading.");
     };
     let value = |i: usize| {
         let (mean, max) = (c.mean(i)?, c.max(i)?);
         let peak = if max - mean >= 1.5 { format!(" (max {max:.0})") } else { String::new() };
-        Some(format!("{} {mean:.0} °C{peak}", ["liquide", "carte graphique", "processeur"][i]))
+        Some(format!("{} {mean:.0} °C{peak}", pick(["liquide", "carte graphique", "processeur"], ["coolant", "graphics card", "processor"])[i]))
     };
-    format!("{when} : {}", (0..3).filter_map(value).collect::<Vec<_>>().join(" · "))
+    t!("{when} : {}", "{when}: {}", (0..3).filter_map(value).collect::<Vec<_>>().join(" · "))
 }
 
 /// `changed` : redessine aussi les courbes.

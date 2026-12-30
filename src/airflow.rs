@@ -6,7 +6,10 @@
 //! une bonne idée du trajet de l'air, pas une simulation thermique.
 
 use crate::calibrate::{self, Speeds};
-use crate::fan_link::HEADERS;
+use crate::cooling::TRIM_MAX;
+use crate::fan_link::{HEADERS, MIN_DUTY};
+use crate::lang::pick;
+use crate::t;
 use serde::{Deserialize, Serialize};
 
 /// Taille du dessin, en unités ; le boîtier y est en retrait pour montrer l'extérieur.
@@ -161,17 +164,158 @@ pub fn balance(fans: &[(CaseFan, Option<f32>)]) -> (f32, f32) {
     })
 }
 
+/// De -1 (tout sort) à 1 (tout entre).
+fn pressure((inflow, outflow): (f32, f32)) -> f32 {
+    (inflow - outflow) / inflow.max(outflow).max(0.01)
+}
+
 pub fn verdict((inflow, outflow): (f32, f32)) -> &'static str {
-    let gap = (inflow - outflow) / inflow.max(outflow).max(0.01);
+    let gap = pressure((inflow, outflow));
     if inflow.max(outflow) < 0.05 {
-        "Aucun ventilateur ne tourne."
+        pick("Aucun ventilateur ne tourne.", "No fan is spinning.")
     } else if gap > 0.12 {
-        "Pression positive : le surplus sort par les grilles, peu de poussière entre."
+        pick("Pression positive : le surplus sort par les grilles, peu de poussière entre.", "Positive pressure: the surplus leaves through the vents, little dust gets in.")
     } else if gap < -0.12 {
-        "Pression négative : de l'air non filtré entre par les grilles arrière."
+        pick("Pression négative : de l'air non filtré entre par les grilles arrière.", "Negative pressure: unfiltered air comes in through the rear vents.")
     } else {
-        "Pression équilibrée : il entre à peu près autant d'air qu'il en sort."
+        pick("Pression équilibrée : il entre à peu près autant d'air qu'il en sort.", "Balanced pressure: about as much air comes in as goes out.")
     }
+}
+
+/// État d'une prise SYS_FAN, pour les conseils.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Plug {
+    pub duty: u8,
+    /// Écart déjà choisi, en points de %.
+    pub trim: i8,
+    pub speeds: Option<Speeds>,
+}
+
+/// Un conseil, et l'écart à appliquer s'il suffit d'un réglage : prise, écart.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Tip {
+    pub text: String,
+    pub trim: Option<(usize, i8)>,
+}
+
+const MAX_TIPS: usize = 3;
+
+/// Ce qui gêne le trajet de l'air, du plus au moins important. Vide : rien à changer.
+/// `plugs` est vide si Lueur ne pilote pas les prises.
+pub fn advice(fans: &[(CaseFan, Option<f32>)], plugs: &[Plug]) -> Vec<Tip> {
+    let mut tips = vec![];
+    let mut say = |text: String| tips.push(Tip { text, trim: None });
+    let free = |f: &CaseFan| f.source != Source::Radiator;
+    let any = |wall: Option<Wall>, intake: bool| fans.iter().any(|(f, _)| f.intake == intake && wall.is_none_or(|w| f.wall() == w));
+    if fans.is_empty() {
+        say(t!("Place tes ventilateurs sur le schéma pour avoir des conseils.", "Place your fans on the diagram to get advice."));
+        return tips;
+    }
+    if !any(None, false) {
+        say(t!("Aucun ventilateur ne sort l'air chaud. Mets-en un en sortie, à l'arrière ou en haut.", "No fan takes the hot air out. Set one as exhaust, at the back or on top."));
+    } else if !any(None, true) {
+        say(t!("Aucun ventilateur ne fait entrer d'air frais. Mets-en un en entrée, à l'avant ou en bas.", "No fan brings fresh air in. Set one as intake, at the front or at the bottom."));
+    }
+    // ventilateurs à contre-courant du trajet habituel : avant et bas vers arrière et haut
+    let mut wrong = vec![];
+    // un boîtier tout à l'envers, de l'arrière vers l'avant, reste cohérent
+    let reversed = any(Some(Wall::Front), false) && !any(Some(Wall::Front), true);
+    let fresh = [Wall::Front, Wall::Side, Wall::Bottom].iter().any(|w| any(Some(*w), true));
+    for (i, (f, _)) in fans.iter().enumerate().filter(|(_, (f, _))| free(f)) {
+        let n = &f.name;
+        let text = match (f.wall(), f.intake) {
+            (Wall::Back, true) if fresh && !reversed => {
+                t!("« {n} » fait entrer l'air à l'arrière, là où l'air chaud devrait sortir. Retourne-le.", "“{n}” brings air in at the back, where hot air should leave. Turn it around.")
+            }
+            (Wall::Top, true) => t!("« {n} » pousse l'air chaud vers le bas, alors qu'il monte. En haut, il est plus utile en sortie.", "“{n}” pushes hot air down while it rises. On top, it works better as exhaust."),
+            (Wall::Front, false) if any(Some(Wall::Front), true) => {
+                t!("« {n} » ressort par l'avant l'air frais que ses voisins font entrer. Retourne-le.", "“{n}” sends out at the front the fresh air its neighbours bring in. Turn it around.")
+            }
+            (Wall::Bottom, false) => t!("« {n} » sort l'air par le bas, où il est le plus frais. Il est plus utile en entrée.", "“{n}” takes air out at the bottom, where it is coolest. It works better as intake."),
+            _ => continue,
+        };
+        wrong.push(i);
+        say(text);
+    }
+    // deux voisins en sens contraires : l'air tourne en rond
+    'pairs: for (i, (a, _)) in fans.iter().enumerate() {
+        for (j, (b, _)) in fans.iter().enumerate().skip(i + 1) {
+            let mm = |d: f32, k: usize| d * CASE[k] * MM_PER_UNIT;
+            let apart = mm(a.x - b.x, 2).hypot(mm(a.y - b.y, 3));
+            let near = apart < (a.size + b.size) as f32 / 2.0 * 1.25;
+            if a.wall() == b.wall() && a.intake != b.intake && near && !wrong.contains(&i) && !wrong.contains(&j) {
+                let (a, b) = (&a.name, &b.name);
+                say(t!("« {a} » et « {b} » sont côte à côte en sens contraires : l'air de l'un repart par l'autre.", "“{a}” and “{b}” sit side by side in opposite directions: air from one leaves through the other."));
+                break 'pairs;
+            }
+        }
+    }
+    let unknown = fans.iter().any(|(f, _)| f.source == Source::Unknown);
+    if unknown {
+        say(t!("La vitesse de certains ventilateurs est supposée. Repère-les pour des conseils plus justes.", "The speed of some fans is assumed. Identify them for better advice."));
+    } else if tips.is_empty() {
+        tips.extend(settle(fans, plugs));
+    }
+    tips.truncate(MAX_TIPS);
+    tips
+}
+
+/// Débit entrant et sortant si la prise `plug` passe à une autre puissance.
+fn balance_with(fans: &[(CaseFan, Option<f32>)], plug: usize, p: &Plug, duty: u8) -> (f32, f32) {
+    let k = match p.speeds.filter(Speeds::present) {
+        Some(s) => s.expected(duty as f32) / s.expected(p.duty as f32).max(1.0),
+        None => duty as f32 / p.duty.max(1) as f32,
+    };
+    let changed = |(f, rpm): &(CaseFan, Option<f32>)| (f.clone(), if f.source == Source::Header(plug as u8) { rpm.map(|r| r * k) } else { *rpm });
+    balance(&fans.iter().map(changed).collect::<Vec<_>>())
+}
+
+/// Le plus petit écart qui corrige la pression.
+fn settle(fans: &[(CaseFan, Option<f32>)], plugs: &[Plug]) -> Option<Tip> {
+    let now = balance(fans);
+    let gap = pressure(now);
+    if now.0.max(now.1) < 0.05 {
+        return None;
+    }
+    let tried = |step: i8| {
+        plugs.iter().enumerate().filter_map(move |(i, p)| {
+            let (duty, trim) = (p.duty as i16 + step as i16, p.trim + step);
+            // rien à gagner si la prise est vide, à l'arrêt ou déjà au bout
+            let ok = p.duty > 0 && (MIN_DUTY as i16..=100).contains(&duty) && trim.abs() <= TRIM_MAX;
+            ok.then(|| (i, trim, balance_with(fans, i, p, duty as u8)))
+        })
+    };
+    if gap < -0.12 {
+        let best = [5, -5, 10, -10, 15, -15, 20, -20].into_iter().find_map(|step| {
+            tried(step).filter(|(.., b)| (-0.05..0.5).contains(&pressure(*b))).max_by(|a, b| pressure(a.2).total_cmp(&pressure(b.2))).map(|t| (step, t))
+        });
+        let start = t!("Il sort plus d'air qu'il n'en entre, et la poussière passe par les grilles.", "More air goes out than comes in, and dust gets in through the vents.");
+        return Some(match best {
+            Some((step, (i, trim, _))) => {
+                let (name, by) = (HEADERS[i], step.abs());
+                let end = if step > 0 { t!("{name} à {by} % de plus équilibrerait.", "{name} {by}% faster would balance it.") } else { t!("{name} à {by} % de moins équilibrerait.", "{name} {by}% slower would balance it.") };
+                Tip { text: format!("{start} {end}"), trim: Some((i, trim)) }
+            }
+            None if plugs.is_empty() => Tip { text: format!("{start} {}", t!("Laisse Lueur piloter les prises pour pouvoir corriger.", "Let Lueur control the headers to fix it.")), trim: None },
+            None => Tip { text: format!("{start} {}", t!("Un ventilateur de plus en entrée aiderait.", "One more intake fan would help.")), trim: None },
+        });
+    }
+    if gap > 0.5 {
+        // beaucoup trop d'entrée : la prise la plus forte peut se calmer
+        let calm = tried(-10).filter(|(i, ..)| plugs[*i].duty >= 45);
+        let calm = calm.filter(|(.., b)| b.0 < now.0 - 0.1 && b.1 >= now.1 - 0.01 && pressure(*b) > 0.12).min_by(|a, b| a.2 .0.total_cmp(&b.2 .0));
+        return calm.map(|(i, trim, _)| {
+            let name = HEADERS[i];
+            Tip {
+                text: t!(
+                    "Il entre bien plus d'air qu'il n'en sort. {name} à 10 % de moins ferait moins de bruit ; vérifie ensuite que rien ne chauffe plus.",
+                    "Far more air comes in than goes out. {name} 10% slower would be quieter; then check that nothing gets hotter."
+                ),
+                trim: Some((i, trim)),
+            }
+        });
+    }
+    None
 }
 
 const GX: usize = 60;
@@ -551,6 +695,71 @@ mod tests {
         assert!(s.particles.iter().all(|p| (0.0..=GX as f32).contains(&p.x) && (0.0..=GY as f32).contains(&p.y)));
         s.set(&[], 40.0, 30.0);
         s.step(0.066);
+    }
+
+    fn plug(duty: u8) -> Plug {
+        Plug { duty, ..Default::default() }
+    }
+
+    /// Façade, arrière et radiateur, comme au départ, mais avec des prises connues.
+    fn known() -> Vec<(CaseFan, Option<f32>)> {
+        let mut all = fans();
+        all.iter_mut().take(3).for_each(|f| f.0.source = Source::Header(0));
+        all[3].0.source = Source::Header(1);
+        all
+    }
+
+    #[test]
+    fn good_layouts_need_nothing() {
+        assert_eq!(advice(&known(), &[plug(50); 4]), []);
+        assert!(advice(&fans(), &[])[0].text.contains("supposée"), "prises inconnues");
+        assert!(advice(&[], &[]).len() == 1);
+    }
+
+    #[test]
+    fn wrong_directions_are_seen() {
+        let tip = |change: &dyn Fn(&mut Vec<(CaseFan, Option<f32>)>)| {
+            let mut all = known();
+            change(&mut all);
+            advice(&all, &[plug(50); 4]).into_iter().map(|t| t.text).collect::<Vec<_>>().join(" | ")
+        };
+        assert!(tip(&|f| f[3].0.intake = true).contains("« Arrière » fait entrer"));
+        assert!(tip(&|f| f[1].0.intake = false).contains("« Avant 2 » ressort par l'avant"));
+        assert!(tip(&|f| f.iter_mut().for_each(|f| f.0.intake = true)).starts_with("Aucun ventilateur ne sort"));
+        assert!(tip(&|f| f.iter_mut().for_each(|f| f.0.intake = false)).starts_with("Aucun ventilateur ne fait entrer"));
+        assert!(!tip(&|f| f.iter_mut().for_each(|f| f.0.intake = true)).contains("Radiateur"), "un radiateur en entrée est un choix courant");
+        let side = tip(&|f| {
+            (f[0].0.x, f[0].0.y, f[1].0.x, f[1].0.y) = (0.8, 0.3, 0.8, 0.6);
+            f[1].0.intake = false;
+        });
+        assert!(side.contains("côte à côte"), "{side}");
+        let low = tip(&|f| {
+            f.iter_mut().take(3).for_each(|f| f.0.y = 1.0);
+            f.iter_mut().take(3).enumerate().for_each(|(i, f)| f.0.x = 0.2 + 0.3 * i as f32);
+            f[3].0.intake = true;
+        });
+        assert!(low.contains("« Arrière » fait entrer"), "les entrées peuvent être en bas : {low}");
+        assert_eq!(tip(&|f| f.iter_mut().take(4).for_each(|f| f.0.intake = !f.0.intake)).matches("Retourne-le").count(), 0, "boîtier inversé");
+    }
+
+    #[test]
+    fn pressure_is_settled_with_one_step() {
+        let mut all = known();
+        all.iter_mut().take(3).for_each(|f| f.1 = Some(500.0));
+        let (now, plugs) = (balance(&all), [Plug { trim: 5, ..plug(40) }, plug(60), plug(0), plug(0)]);
+        assert!(pressure(now) < -0.12, "{now:?}");
+        let tips = advice(&all, &plugs);
+        let (i, trim) = tips[0].trim.expect("un réglage suffit");
+        let step = trim - plugs[i].trim;
+        assert!(pressure(balance_with(&all, i, &plugs[i], (plugs[i].duty as i8 + step) as u8)) >= -0.05, "{tips:?}");
+        assert!(tips.len() == 1 && tips[0].text.contains(HEADERS[i]));
+        assert!(advice(&all, &[])[0].text.contains("Laisse Lueur piloter"));
+        // beaucoup d'entrée : on propose de la calmer, sauf si elle tourne déjà doucement
+        all.iter_mut().take(3).for_each(|f| f.1 = Some(1600.0));
+        all.truncate(4);
+        assert_eq!(advice(&all, &[plug(60), plug(60), plug(0), plug(0)])[0].trim, Some((0, -10)));
+        assert_eq!(advice(&all, &[plug(35), plug(35), plug(0), plug(0)]), []);
+        assert_eq!(advice(&all, &[Plug { trim: -TRIM_MAX, ..plug(60) }, plug(60), plug(0), plug(0)]), [], "déjà au bout");
     }
 
     #[test]

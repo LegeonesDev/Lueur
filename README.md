@@ -4,14 +4,14 @@
 
 Lueur controls RGB lighting **and** cooling on a Windows PC, in one small native app (Rust + [Slint](https://slint.dev)). No account, no subscription, no tracking.
 
-![The cooling page](site/capture.png)
+![The cooling page](site/capture-en.png)
 
 - **Profiles** change lights, fans and pump together: from the tray, a shortcut, the command line, a schedule, or when a game starts.
 - **Cooling**: ready-made or hand-drawn curves, or a target temperature that Lueur holds with the slowest possible fan speed.
 - **Alerts** when the pump or a fan stops, when the liquid gets too hot, and when the PC runs hotter than it used to at the same load.
-- **Airflow** view of the case.
+- **Airflow** view of the case, with advice when a fan works against the others.
 
-The interface is in French for now; English is in progress.
+The interface is in English or French, following Windows or your choice in Settings.
 
 ## Supported hardware
 
@@ -44,7 +44,7 @@ cargo test
 cargo build --release
 ```
 
-You need Rust on Windows (MSVC). Everything else is in [docs/developpement.md](docs/developpement.md) (in French) and [CONTRIBUTING.md](CONTRIBUTING.md).
+You need Rust on Windows (MSVC). French texts are in the source; their English version is in `lang/en/LC_MESSAGES/lueur.po` and next to them in the Rust code (`t!("…", "…")`). Everything else is in [docs/developpement.md](docs/developpement.md) (in French) and [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Licence and credits
 

@@ -6,7 +6,8 @@ use crate::effects::{self, Kind};
 use crate::devices::openrgb;
 use crate::engine::{zone_hidden, zone_name, zone_rect, Engine, Focus, CANVAS};
 use crate::types::Rgb;
-use crate::{airflow::Sim, airflow_ui, alerts, auto, auto_ui, care_ui, chart_ui, hotkeys, journal, share, system, tray, update};
+use crate::lang::{self, decimal, percent, pick, Lang};
+use crate::{airflow::Sim, airflow_ui, alerts, auto, auto_ui, care_ui, chart_ui, hotkeys, journal, share, system, t, tray, update};
 use slint::{Color, ComponentHandle, Image, Model, ModelRc, PhysicalPosition, PhysicalSize, Rgba8Pixel, SharedPixelBuffer, Timer, TimerMode, VecModel};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -54,7 +55,7 @@ pub fn run(engine: Arc<Engine>, arg: &str) -> Result<(), Box<dyn std::error::Err
     let icon = SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(&icon_pixels(64), 64, 64);
     app.set_app_icon(Image::from_rgba8(icon));
     app.set_swatches(model(SWATCHES.iter().map(|c| Swatch { value: Color::from_argb_encoded(0xFF00_0000 | c) }).collect()));
-    app.set_effects(model(effects::ALL.iter().map(effect_item).collect()));
+    speak(&app);
 
     let zones = Rc::new(VecModel::<ZoneItem>::default());
     let devices = Rc::new(VecModel::<DeviceItem>::default());
@@ -249,11 +250,24 @@ fn effect_item(m: &effects::Meta) -> EffectItem {
         Kind::Sparkle => (0xFFFFF0B4, 0xFF283264),
         Kind::Temperature => (0xFF2878FF, 0xFFFF2814),
     };
-    EffectItem { name: m.name.into(), from: Color::from_argb_encoded(from), to: Color::from_argb_encoded(to), colors: m.colors as i32, speed: m.speed, shape: m.shape }
+    EffectItem { name: m.name().into(), from: Color::from_argb_encoded(from), to: Color::from_argb_encoded(to), colors: m.colors as i32, speed: m.speed, shape: m.shape }
+}
+
+/// Met l'interface dans la langue choisie.
+fn speak(app: &App) {
+    // « fr » est la langue des textes de app.slint
+    let _ = slint::select_bundled_translation(pick("", "en"));
+    app.set_effects(model(effects::ALL.iter().map(effect_item).collect()));
+    app.set_english(lang::en());
+    tray::speak();
 }
 
 fn push_config(app: &App, engine: &Engine) {
     let c = engine.config();
+    if app.get_english() != lang::en() {
+        speak(app);
+    }
+    app.set_language(c.lang as i32);
     let m = effects::info(c.effect.kind);
     app.set_effect(effects::ALL.iter().position(|x| x.kind == c.effect.kind).unwrap_or(0) as i32);
     app.set_effect_colors(m.colors as i32);
@@ -294,13 +308,13 @@ pub fn push_status_text(app: &App, engine: &Engine) {
     app.set_battery_level(battery.map_or(-1, |b| b.0 as i32));
     app.set_battery_low(battery.is_some_and(|(n, charging)| !charging && n <= engine.config().alerts.battery.max(10)));
     app.set_trouble(engine.troubles().join("\n").into());
-    app.set_battery(battery.map_or(String::new(), |(b, charging)| format!("{b} %{}", if charging { ", en charge" } else { "" })).into());
+    app.set_battery(battery.map_or(String::new(), |(b, charging)| format!("{}{}", percent(b), if charging { pick(", en charge", ", charging") } else { "" })).into());
     if let Some(c) = s.cooling {
-        app.set_liquid(format!("{:.1}", c.liquid).replace('.', ",").into());
+        app.set_liquid(decimal(c.liquid).into());
         app.set_pump_rpm(c.pump.0.to_string().into());
-        app.set_pump_duty(format!("{} %", c.pump.1).into());
+        app.set_pump_duty(percent(c.pump.1).into());
         app.set_fan_rpm(((c.fans[0].0 as u32 + c.fans[1].0 as u32) / 2).to_string().into());
-        app.set_fan_duty(format!("{} %", c.fans[0].1.max(c.fans[1].1)).into());
+        app.set_fan_duty(percent(c.fans[0].1.max(c.fans[1].1)).into());
     } else {
         for set in [App::set_liquid, App::set_pump_rpm, App::set_fan_rpm] {
             set(app, dash());
@@ -329,10 +343,10 @@ fn push_status(app: &App, engine: &Engine, zones: &VecModel<ZoneItem>, devices: 
         let dc = cfg.device(slot.driver.id);
         let item = DeviceItem {
             id: slot.driver.id.into(),
-            name: slot.driver.name.into(),
+            name: lang::show(slot.driver.name).into(),
             message: match st.battery.filter(|_| st.online) {
-                Some((b, charging)) => format!("{} · batterie {b} %{}", st.message, if charging { ", en charge" } else { "" }),
-                None => st.message.clone(),
+                Some((b, charging)) => t!("{} · batterie {b} %{}", "{} · battery {b}%{}", lang::show(&st.message), if charging { pick(", en charge", ", charging") } else { "" }),
+                None => lang::show(&st.message),
             }
             .into(),
             online: st.online,
@@ -719,9 +733,9 @@ fn push_profiles(app: &App, engine: &Engine) {
             })
             .collect();
     airflow_ui::sync(app.get_profile_names(), items.iter().map(|p| p.name.clone()).collect(), |m| app.set_profile_names(m));
-    let example = cfg.profiles.first().map_or("Nom", |p| p.name.as_str());
+    let example = cfg.profiles.first().map_or(pick("Nom", "Name"), |p| p.name.as_str());
     let exe = std::env::current_exe().unwrap_or_default();
-    app.set_command_line(format!("\"{}\" --profil \"{example}\"", exe.display()).into());
+    app.set_command_line(format!("\"{}\" {} \"{example}\"", exe.display(), pick("--profil", "--profile")).into());
     tray::sync_menu(cfg.lights_on, items.iter().map(|p| (p.name.to_string(), p.active)).collect());
     let shown = app.get_profiles();
     let Some(list) = shown.as_any().downcast_ref::<VecModel<ProfileItem>>() else { return };
@@ -737,6 +751,14 @@ fn push_profiles(app: &App, engine: &Engine) {
 
 fn wire_settings(app: &App, engine: &Arc<Engine>, save: impl Fn() + Clone + 'static) {
     app.set_version(update::VERSION.into());
+    let (weak, e, s) = (app.as_weak(), engine.clone(), save.clone());
+    app.on_language_picked(move |i| {
+        let choice = [Lang::Auto, Lang::French, Lang::English][i.clamp(0, 2) as usize];
+        e.update(|c| c.lang = choice);
+        lang::set(choice);
+        push_config(&weak.unwrap(), &e);
+        s();
+    });
     let engine = engine.clone();
     app.on_updates_toggled(move |on| {
         engine.update(|c| c.updates = on);
@@ -751,13 +773,13 @@ fn wire_settings(app: &App, engine: &Arc<Engine>, save: impl Fn() + Clone + 'sta
     let weak = app.as_weak();
     app.on_autostart_toggled(move |on| {
         let a = weak.unwrap();
-        a.set_notice(system::set_autostart(on).err().map_or(String::new(), |e| format!("Démarrage automatique : {e}")).into());
+        a.set_notice(system::set_autostart(on).err().map_or(String::new(), |e| t!("Démarrage automatique : {e}", "Start with Windows: {e}")).into());
         a.set_autostart(system::autostart());
     });
     let weak = app.as_weak();
     app.on_dynamic_lighting_off(move || {
         let a = weak.unwrap();
-        a.set_notice(system::disable_dynamic_lighting().err().map_or(String::new(), |e| format!("Éclairage dynamique : {e}")).into());
+        a.set_notice(system::disable_dynamic_lighting().err().map_or(String::new(), |e| t!("Éclairage dynamique : {e}", "Dynamic Lighting: {e}")).into());
         a.set_dynamic_lighting(system::dynamic_lighting());
     });
 }

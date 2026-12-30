@@ -9,7 +9,9 @@ Lueur pilote les lumières RGB **et** le refroidissement d'un PC Windows, dans u
 - **Profils** : lumières, ventilateurs et pompe changent ensemble, depuis la zone de notification, un raccourci, une commande, un horaire, ou quand un jeu démarre.
 - **Refroidissement** : courbes prêtes ou à dessiner, ou une température cible que Lueur tient avec la vitesse la plus basse possible.
 - **Alertes** si la pompe ou un ventilateur s'arrête, si le liquide chauffe trop, ou si le PC chauffe plus qu'avant à effort égal.
-- **Flux d'air** : schéma du boîtier.
+- **Flux d'air** : schéma du boîtier, avec des conseils quand un ventilateur travaille contre les autres.
+
+L'interface est en français ou en anglais, selon Windows ou ton choix dans Réglages.
 
 ## Appareils
 

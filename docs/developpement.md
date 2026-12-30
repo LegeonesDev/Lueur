@@ -92,6 +92,17 @@ Pour couvrir un modèle signalé :
 3. Ajouter ses identifiants dans `openrgb::native` : la passerelle le laisse alors au nouveau pilote.
 4. Le faire essayer à quelqu'un qui a l'appareil, puis publier.
 
+## Langues
+
+- Le français est dans le code. L'anglais des textes de `ui/app.slint` est dans `lang/en/LC_MESSAGES/lueur.po`, celui du code Rust à côté du français : `t!("…", "…")` ou `pick("…", "…")`.
+- Les messages gardés en mémoire (appareils, assistant, calibrage) restent en français et sont traduits à l'affichage par `lang::show`, morceau par morceau. Un test échoue si un morceau n'existe plus dans le code. Le journal reste en français.
+- Un nouveau texte de `ui/app.slint` s'écrit `@tr("…")`, avec sa ligne dans le fichier `.po` ; sans elle, il reste en français.
+- Les notes de version s'écrivent dans `CHANGELOG.md` et `CHANGELOG.en.md` ; le site a `index.html` et `en.html`.
+
+## Conseils du flux d'air
+
+`airflow::advice` regarde le sens des ventilateurs, puis la pression estimée. Il ne propose un écart que si Lueur pilote les prises et si toutes sont repérées. C'est une estimation géométrique, pas une mesure de débit.
+
 ## Installeur, site et mises à jour
 
 - `installer/lueur.iss` (Inno Setup) : installe dans `%LOCALAPPDATA%\Programs\Lueur`, sans droits administrateur. `lueur-ram.exe` et `installer-ram.ps1` vont dans son dossier `assistant` (bouton « Autoriser l'accès »).

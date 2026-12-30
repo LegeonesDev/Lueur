@@ -6,7 +6,8 @@ use crate::cooling::CoolingStatus;
 use crate::devices::nvml::Power;
 use crate::engine::Engine;
 use crate::fan_link::{Readings, HEADERS};
-use crate::{history, journal, system, tray};
+use crate::lang::pick;
+use crate::{history, journal, system, t, tray};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::atomic::Ordering::Relaxed;
@@ -66,10 +67,10 @@ impl Trouble {
     /// Titre et texte ; `names` : noms des ventilateurs.
     fn text(self, names: &[String; FANS]) -> (&'static str, String) {
         match self {
-            Self::Hot => ("Liquide trop chaud", "Pompe et ventilateurs sont forcés au maximum. Si ça ne baisse pas, éteins le PC.".into()),
-            Self::Pump => ("La pompe est arrêtée", "La pompe du H115i ne tourne plus. Enregistre ton travail et éteins le PC.".into()),
-            Self::Lost => ("Le H115i ne répond plus", "Il continue avec sa dernière courbe, mais Lueur ne surveille plus la pompe.".into()),
-            Self::Fan(i) => ("Un ventilateur est arrêté", format!("{} devrait tourner. Regarde si un câble le bloque.", names[i])),
+            Self::Hot => (pick("Liquide trop chaud", "Coolant too hot"), t!("Pompe et ventilateurs sont forcés au maximum. Si ça ne baisse pas, éteins le PC.", "Pump and fans are forced to maximum. If it does not cool down, turn the PC off.")),
+            Self::Pump => (pick("La pompe est arrêtée", "The pump has stopped"), t!("La pompe du H115i ne tourne plus. Enregistre ton travail et éteins le PC.", "The H115i pump is no longer running. Save your work and turn the PC off.")),
+            Self::Lost => (pick("Le H115i ne répond plus", "The H115i no longer answers"), t!("Il continue avec sa dernière courbe, mais Lueur ne surveille plus la pompe.", "It keeps running on its last curve, but Lueur can no longer watch the pump.")),
+            Self::Fan(i) => (pick("Un ventilateur est arrêté", "A fan has stopped"), t!("{} devrait tourner. Regarde si un câble le bloque.", "{} should be spinning. Check whether a cable blocks it.", names[i])),
         }
     }
 }
@@ -136,18 +137,18 @@ fn battery(level: u8, charging: bool, limit: u8, playing: bool, told: &mut u8) -
 fn fan_names(engine: &Engine) -> [String; FANS] {
     let fans = engine.config().airflow.fans;
     std::array::from_fn(|i| match i {
-        0 | 1 => format!("Le ventilateur {} du radiateur", i + 1),
+        0 | 1 => t!("Le ventilateur {} du radiateur", "Radiator fan {}", i + 1),
         _ => {
             let here: Vec<&str> = fans.iter().filter(|f| f.source == Source::Header(i as u8 - 2)).map(|f| f.name.as_str()).collect();
             let plug = HEADERS[i - 2];
-            if here.is_empty() { format!("Le ventilateur de la prise {plug}") } else { format!("{} ({plug})", here.join(", ")) }
+            if here.is_empty() { t!("Le ventilateur de la prise {plug}", "The fan on header {plug}") } else { format!("{} ({plug})", here.join(", ")) }
         }
     })
 }
 
 /// Nom d'une ligne du calibrage : radiateur, puis SYS_FAN1 à 4.
 pub fn row_name(engine: &Engine, i: usize) -> String {
-    if i == 0 { "Radiateur".into() } else { fan_names(engine)[i + 1].clone() }
+    if i == 0 { t!("Radiateur", "Radiator") } else { fan_names(engine)[i + 1].clone() }
 }
 
 /// Alimente le suivi de l'encrassement et annonce une vraie hausse.
@@ -171,10 +172,10 @@ fn care(engine: &Engine, watts: Option<f32>, load: Option<f32>, headers: Option<
         (hot, if playing { None } else { c.slow_news() })
     });
     let hot = hot.into_iter().map(|(w, up)| {
-        let who = if w == What::Radiator { "Le liquide" } else if w == What::Card { "La carte graphique" } else { "Le processeur" };
-        (format!("{who} chauffe plus qu'avant"), format!("{up:.0} °C de plus à effort égal. {}", w.advice()))
+        let who = if w == What::Radiator { pick("Le liquide", "The coolant") } else if w == What::Card { pick("La carte graphique", "The graphics card") } else { pick("Le processeur", "The processor") };
+        (t!("{who} chauffe plus qu'avant", "{who} runs hotter than before"), t!("{up:.0} °C de plus à effort égal. {}", "{up:.0} °C more for the same load. {}", w.advice()))
     });
-    let slow = slow.map(|(i, p)| ("Un ventilateur ralentit".into(), format!("{} tourne {:.0} % moins vite qu'au calibrage. Dépoussière-le ; s'il gratte, il s'use.", row_name(engine, i), (1.0 - p) * 100.0)));
+    let slow = slow.map(|(i, p)| (t!("Un ventilateur ralentit", "A fan is slowing down"), t!("{} tourne {:.0} % moins vite qu'au calibrage. Dépoussière-le ; s'il gratte, il s'use.", "{} spins {:.0}% slower than at calibration. Clean it; if it grinds, it is wearing out.", row_name(engine, i), (1.0 - p) * 100.0)));
     for (title, text) in hot.chain(slow) {
         journal::log(&format!("suivi : {title}. {text}"));
         if tell {
@@ -193,7 +194,7 @@ fn read_fans(cooling: Option<CoolingStatus>, headers: Option<Readings>) -> Fans 
 
 /// Montre à quoi ressemble une alerte.
 pub fn sample(engine: &Engine) {
-    tray::notify("Essai d'alerte", "Lueur te préviendra comme ceci.", false);
+    tray::notify(pick("Essai d'alerte", "Test alert"), pick("Lueur te préviendra comme ceci.", "This is how Lueur will warn you."), false);
     if engine.config().alerts.blink {
         engine.blink();
     }
@@ -232,8 +233,8 @@ pub fn run(engine: &Engine, changed: impl Fn()) {
         let level = engine.battery();
         if let Some(n) = level.and_then(|(n, charging)| battery(n, charging, cfg.battery, engine.game().is_some(), &mut told)) {
             journal::log(&format!("alerte : souris à {n} %"));
-            let text = if n <= BATTERY_LAST { "Elle va bientôt s'éteindre : branche-la." } else { "Pense à la recharger." };
-            tray::notify(&format!("Souris à {n} %"), text, false);
+            let text = if n <= BATTERY_LAST { pick("Elle va bientôt s'éteindre : branche-la.", "It will soon turn off: plug it in.") } else { pick("Pense à la recharger.", "Remember to charge it.") };
+            tray::notify(&t!("Souris à {n} %", "Mouse at {n}%"), text, false);
             if cfg.blink {
                 engine.blink();
             }
@@ -245,7 +246,7 @@ pub fn run(engine: &Engine, changed: impl Fn()) {
             changed();
         }
 
-        let text = level.map_or("Lueur".into(), |(n, charging)| format!("Lueur · Souris {n} %{}", if charging { ", en charge" } else { "" }));
+        let text = level.map_or("Lueur".into(), |(n, charging)| t!("Lueur · Souris {n} %{}", "Lueur · Mouse {n}%{}", if charging { pick(", en charge", ", charging") } else { "" }));
         if text != tip && !engine.away.load(Relaxed) {
             tray::tip(&text);
             tip = text;

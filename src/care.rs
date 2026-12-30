@@ -8,6 +8,7 @@
 use crate::calibrate::{Speeds, FANS};
 use crate::config::Config;
 use crate::history::{self, SAVE_EVERY};
+use crate::lang::pick;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, VecDeque};
 
@@ -57,17 +58,17 @@ impl What {
 
     pub fn name(self) -> &'static str {
         match self {
-            Self::Processor => "Processeur",
-            Self::Card => "Carte graphique",
-            Self::Radiator => "Radiateur",
+            Self::Processor => pick("Processeur", "Processor"),
+            Self::Card => pick("Carte graphique", "Graphics card"),
+            Self::Radiator => pick("Radiateur", "Radiator"),
         }
     }
 
     pub fn advice(self) -> &'static str {
         match self {
-            Self::Processor => "Pâte thermique à refaire, ou pompe qui faiblit.",
-            Self::Card => "Dépoussière la carte graphique et les filtres du boîtier.",
-            Self::Radiator => "Dépoussière le radiateur et ses ventilateurs.",
+            Self::Processor => pick("Pâte thermique à refaire, ou pompe qui faiblit.", "Thermal paste to renew, or a weakening pump."),
+            Self::Card => pick("Dépoussière la carte graphique et les filtres du boîtier.", "Clean the graphics card and the case filters."),
+            Self::Radiator => pick("Dépoussière le radiateur et ses ventilateurs.", "Clean the radiator and its fans."),
         }
     }
 }

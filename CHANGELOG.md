@@ -2,6 +2,12 @@
 
 Chaque version publiée a sa section : `scripts/publier.ps1` en tire les notes affichées dans Lueur et sur le site.
 
+## 0.6.0
+
+- Lueur existe en anglais. Il suit Windows, ou ton choix dans Réglages.
+- Le flux d'air donne des conseils : ventilateur à contre-sens, entrée ou sortie manquante, pression déséquilibrée, avec un bouton quand un écart suffit.
+- Le code de Lueur est public, sur GitHub.
+
 ## 0.5.0
 
 - Mode Cible : tu choisis la température du liquide et de la carte graphique, Lueur cherche la vitesse la plus basse qui la tient.

@@ -536,7 +536,7 @@ impl Engine {
 }
 
 pub fn zone_name(cfg: &Config, device: &str, zone: &Zone) -> String {
-    cfg.names.get(&format!("{device}/{}", zone.id)).unwrap_or(&zone.name).clone()
+    cfg.names.get(&format!("{device}/{}", zone.id)).cloned().unwrap_or_else(|| if device == openrgb::ID { zone.name.clone() } else { crate::lang::show(&zone.name) })
 }
 
 pub fn zone_hidden(cfg: &Config, device: &str, zone: &Zone) -> bool {

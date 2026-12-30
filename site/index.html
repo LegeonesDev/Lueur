@@ -6,12 +6,16 @@
 <title>Lueur</title>
 <meta name="description" content="Lumières RGB et refroidissement, dans une seule application légère pour Windows.">
 <link rel="icon" href="icone.png">
+<link rel="alternate" hreflang="fr" href="https://lueur.legeones.fr/">
+<link rel="alternate" hreflang="en" href="https://lueur.legeones.fr/en.html">
+<link rel="alternate" hreflang="x-default" href="https://lueur.legeones.fr/en.html">
 <style>
   :root { color-scheme: dark; --fond: #0f1014; --bloc: #1a1d25; --trait: #2a2f3b; --texte: #eceef4; --discret: #a3abc0; --accent: #60cdff; }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--fond); color: var(--texte); font: 16px/1.6 "Segoe UI Variable", "Segoe UI", system-ui, sans-serif; }
   main { max-width: 860px; margin: 0 auto; padding: 72px 20px 48px; }
   header { display: flex; align-items: center; gap: 16px; }
+  header a { margin-left: auto; }
   header img { width: 52px; height: 52px; }
   h1 { margin: 0; font-size: 40px; line-height: 1.1; font-weight: 650; letter-spacing: -.01em; }
   h2 { margin: 48px 0 12px; font-size: 20px; font-weight: 600; }
@@ -34,7 +38,7 @@
 </head>
 <body>
 <main>
-  <header><img src="icone.png" alt=""><h1>Lueur</h1></header>
+  <header><img src="icone.png" alt=""><h1>Lueur</h1><a href="en.html" lang="en" hreflang="en">English</a></header>
   <p class="intro">Les lumières RGB et le refroidissement du PC dans une seule application légère. Des profils pour tout changer d'un clic, ou tout seul quand un jeu démarre. Une température à tenir, et Lueur trouve la vitesse la plus silencieuse. Et une alerte si la pompe ou un ventilateur s'arrête.</p>
   <a class="bouton" href="telecharger/Lueur-Setup-{{VERSION}}.exe">Télécharger Lueur {{VERSION}}</a>
   <p class="discret">Windows 10 ou 11, 64 bits · {{TAILLE}} Mo · {{DATE}}</p>

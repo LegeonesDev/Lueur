@@ -1,10 +1,12 @@
 //! Commandes données de l'extérieur (Stream Deck, script) :
 //!   lueur --profil "Gaming"
 //!   lueur --lumieres on|off|inverser
+//! ou `--profile` et `--lights on|off|toggle`.
 //! Lueur déjà ouvert les exécute ; sinon il démarre avec, dans la zone de notification.
 
 use crate::config::Config;
 use crate::system::Signal;
+use crate::t;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -25,16 +27,16 @@ fn file() -> PathBuf {
 pub fn parse(args: &[String], c: &Config) -> Option<Result<Command, String>> {
     let value = args.get(1).map(|v| v.trim());
     Some(match args.first()?.as_str() {
-        "--profil" => {
+        "--profil" | "--profile" => {
             let found = value.and_then(|v| c.profiles.iter().find(|p| p.name.to_lowercase() == v.to_lowercase()));
             let names: Vec<&str> = c.profiles.iter().map(|p| p.name.as_str()).collect();
-            found.map(|p| Command::Profile(p.name.clone())).ok_or(format!("Profil inconnu. Profils : {}", names.join(", ")))
+            found.map(|p| Command::Profile(p.name.clone())).ok_or(t!("Profil inconnu. Profils : {}", "Unknown profile. Profiles: {}", names.join(", ")))
         }
-        "--lumieres" => match value {
+        "--lumieres" | "--lights" => match value {
             Some("on") => Ok(Command::Lights(Some(true))),
             Some("off") => Ok(Command::Lights(Some(false))),
-            Some("inverser") => Ok(Command::Lights(None)),
-            _ => Err("Écris : lueur --lumieres on, off ou inverser".into()),
+            Some("inverser" | "toggle") => Ok(Command::Lights(None)),
+            _ => Err(t!("Écris : lueur --lumieres on, off ou inverser", "Write: lueur --lights on, off or toggle")),
         },
         _ => return None,
     })

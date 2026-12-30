@@ -4,6 +4,7 @@
 use crate::auto_ui::PROFILE_KEYS;
 use crate::command::{self, Command};
 use crate::engine::Engine;
+use crate::lang::pick;
 use crate::ui::{icon_pixels, push_status_text, App, Flyout, SETTINGS_PAGE};
 use crate::{journal, system, update, QUIT, SHOW};
 use slint::{ComponentHandle, PhysicalPosition, Timer, TimerMode};
@@ -23,11 +24,24 @@ const DEBOUNCE: Duration = Duration::from_millis(500);
 
 /// Partie du menu qui suit les réglages.
 struct MenuState {
+    open: MenuItem,
+    quit: MenuItem,
     profiles: Submenu,
     lights: CheckMenuItem,
     shown: Vec<(String, bool)>,
 }
 thread_local!(static MENU: RefCell<Option<MenuState>> = const { RefCell::new(None) });
+
+/// Met le menu dans la langue choisie.
+pub fn speak() {
+    MENU.with_borrow(|t| {
+        let Some(t) = t else { return };
+        t.open.set_text(pick("Ouvrir Lueur", "Open Lueur"));
+        t.quit.set_text(pick("Quitter", "Quit"));
+        t.profiles.set_text(pick("Profils", "Profiles"));
+        t.lights.set_text(pick("Lumières", "Lights"));
+    });
+}
 
 /// Met les coches du menu à jour.
 pub fn sync_menu(lights_on: bool, want: Vec<(String, bool)>) {
@@ -270,10 +284,11 @@ impl Panel {
 }
 
 pub fn start(app: &App, engine: &Arc<Engine>, show: impl Fn() + 'static, lights: impl Fn() + 'static, changed: impl Fn() + 'static) -> Result<TrayIcon, Box<dyn std::error::Error>> {
-    let (open, lights_item, quit) = (MenuItem::new("Ouvrir Lueur", true, None), CheckMenuItem::new("Lumières", true, engine.config().lights_on, None), MenuItem::new("Quitter", true, None));
-    let profiles = Submenu::new("Profils", true);
+    let (open, lights_item, quit) = (MenuItem::new("", true, None), CheckMenuItem::new("", true, engine.config().lights_on, None), MenuItem::new("", true, None));
+    let profiles = Submenu::new("", true);
     let menu = Menu::with_items(&[&open, &profiles, &lights_item, &PredefinedMenuItem::separator(), &quit])?;
-    MENU.set(Some(MenuState { profiles, lights: lights_item.clone(), shown: vec![] }));
+    MENU.set(Some(MenuState { open: open.clone(), quit: quit.clone(), profiles, lights: lights_item.clone(), shown: vec![] }));
+    speak();
     let icon = Icon::from_rgba(icon_pixels(32), 32, 32)?;
     let tray = TrayIconBuilder::new().with_menu(Box::new(menu)).with_menu_on_left_click(false).with_tooltip("Lueur").with_icon(icon).build()?;
     WINDOW.store(tray.window_handle() as isize, Relaxed);

@@ -1,6 +1,7 @@
 //! Intégration Windows : démarrage auto, conflits, instance unique.
 
 use crate::devices::sys::wide;
+use crate::lang::pick;
 use std::ffi::c_void;
 use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
 use winreg::RegKey;
@@ -396,9 +397,9 @@ pub fn pick_file(save: bool) -> Option<std::path::PathBuf> {
     // écraser demande confirmation, le dossier courant ne change pas
     const SAVE: u32 = 0x2 | 0x8 | 0x4 | 0x800;
     const OPEN: u32 = 0x8 | 0x4 | 0x800 | 0x1000;
-    let filter = wide("Réglages de Lueur (*.json)\0*.json\0");
+    let filter = wide(pick("Réglages de Lueur (*.json)\0*.json\0", "Lueur settings (*.json)\0*.json\0"));
     let extension = wide("json");
-    let title = wide(if save { "Enregistrer les réglages de Lueur" } else { "Importer des réglages de Lueur" });
+    let title = wide(if save { pick("Enregistrer les réglages de Lueur", "Save Lueur settings") } else { pick("Importer des réglages de Lueur", "Import Lueur settings") });
     let mut file = [0u16; 1024];
     if save {
         let name = wide("Lueur.json");
