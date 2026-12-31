@@ -5,6 +5,7 @@ use crate::cooling::{CoolingConfig, PumpMode};
 use crate::devices::{lamparray, Driver};
 use crate::effects::{self, EffectConfig, Kind};
 use crate::hotkeys::Hotkey;
+use crate::keys::KeysConfig;
 use crate::lang::{percent, pick, Lang};
 use crate::t;
 use anyhow::{ensure, Context, Result};
@@ -35,6 +36,8 @@ pub struct Profile {
     pub lights_on: bool,
     pub brightness: f32,
     pub effect: EffectConfig,
+    #[serde(default)]
+    pub keys: KeysConfig,
     pub cooling: CoolingConfig,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hotkey: Option<Hotkey>,
@@ -48,13 +51,15 @@ impl Profile {
         let effect = EffectConfig { kind: Kind::Rainbow, ..Default::default() };
         let cooling = |pump, preset| CoolingConfig { pump, preset, ..Default::default() };
         vec![
-            Self { name: "Gaming".into(), lights_on: true, brightness: 0.5, effect: effect.clone(), cooling: cooling(PumpMode::Extreme, 2), hotkey: None, dpi: None },
-            Self { name: "Full black".into(), lights_on: false, brightness: 0.5, effect, cooling: cooling(PumpMode::Quiet, 0), hotkey: None, dpi: None },
+            Self { name: "Gaming".into(), lights_on: true, brightness: 0.5, effect: effect.clone(), keys: KeysConfig::default(), cooling: cooling(PumpMode::Extreme, 2), hotkey: None, dpi: None },
+            Self { name: "Full black".into(), lights_on: false, brightness: 0.5, effect, keys: KeysConfig::default(), cooling: cooling(PumpMode::Quiet, 0), hotkey: None, dpi: None },
         ]
     }
 
     pub fn summary(&self) -> String {
-        let light = if self.lights_on {
+        let light = if self.lights_on && self.keys.only_keyboard() {
+            t!("Clavier seul", "Keyboard only")
+        } else if self.lights_on {
             format!("{}, {}", effects::info(self.effect.kind).name(), percent((self.brightness * 100.0).round()))
         } else {
             t!("Lumières éteintes", "Lights off")
@@ -77,6 +82,8 @@ pub struct Config {
     pub lights_on: bool,
     pub brightness: f32,
     pub effect: EffectConfig,
+    /// Zones du clavier.
+    pub keys: KeysConfig,
     pub devices: BTreeMap<String, DeviceConfig>,
     /// « appareil/zone » -> x, y, largeur, hauteur
     pub layout: BTreeMap<String, [f32; 4]>,
@@ -112,6 +119,7 @@ impl Default for Config {
             lights_on: true,
             brightness: 1.0,
             effect: EffectConfig::default(),
+            keys: KeysConfig::default(),
             devices: BTreeMap::new(),
             layout: BTreeMap::new(),
             names: BTreeMap::new(),
@@ -157,12 +165,12 @@ impl Config {
         self.lights_on = p.lights_on;
         self.cooling = p.cooling;
         if p.lights_on {
-            (self.brightness, self.effect) = (p.brightness, p.effect);
+            (self.brightness, self.effect, self.keys) = (p.brightness, p.effect, p.keys);
         }
     }
 
     pub fn matches(&self, p: &Profile) -> bool {
-        let same_light = !p.lights_on || (self.effect == p.effect && (self.brightness - p.brightness).abs() < 0.005);
+        let same_light = !p.lights_on || (self.effect == p.effect && self.keys.same(&p.keys) && (self.brightness - p.brightness).abs() < 0.005);
         self.lights_on == p.lights_on && self.cooling == p.cooling && same_light
     }
 
@@ -179,7 +187,7 @@ impl Config {
 
     /// Les réglages en cours, sous forme de profil.
     pub fn current(&self, name: &str) -> Profile {
-        Profile { name: name.into(), lights_on: self.lights_on, brightness: self.brightness, effect: self.effect.clone(), cooling: self.cooling.clone(), hotkey: None, dpi: None }
+        Profile { name: name.into(), lights_on: self.lights_on, brightness: self.brightness, effect: self.effect.clone(), keys: self.keys.clone(), cooling: self.cooling.clone(), hotkey: None, dpi: None }
     }
 
     /// Le dernier profil activé, si les réglages en cours s'en sont écartés.
@@ -195,7 +203,7 @@ impl Config {
         let Some(p) = self.profiles.iter_mut().find(|p| p.name == self.last) else { return };
         p.cooling = self.cooling.clone();
         if p.lights_on {
-            (p.brightness, p.effect) = (self.brightness, self.effect.clone());
+            (p.brightness, p.effect, p.keys) = (self.brightness, self.effect.clone(), self.keys.clone());
         }
     }
 
@@ -246,7 +254,7 @@ impl Config {
     /// Remplace les réglages en cours ; rend les précédents.
     fn swap(&mut self, p: Profile, last: String) -> (Profile, String) {
         let old = (self.current(""), std::mem::replace(&mut self.last, last));
-        (self.lights_on, self.brightness, self.effect, self.cooling) = (p.lights_on, p.brightness, p.effect, p.cooling);
+        (self.lights_on, self.brightness, self.effect, self.keys, self.cooling) = (p.lights_on, p.brightness, p.effect, p.keys, p.cooling);
         old
     }
 

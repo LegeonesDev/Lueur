@@ -54,6 +54,10 @@ pub trait RgbDevice: Send {
     fn dpi(&mut self, _want: Option<u16>) -> Result<()> {
         Ok(())
     }
+    /// Voyants de verrouillage du clavier. Appelé souvent.
+    fn locks(&mut self, _on: bool) -> Result<()> {
+        Ok(())
+    }
     /// Rend la main au firmware.
     fn release(&mut self) {}
     fn cooling(&mut self, _cfg: &CoolingConfig, _apply: bool) -> Result<Option<CoolingStatus>> {

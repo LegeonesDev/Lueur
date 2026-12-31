@@ -5,6 +5,7 @@ export struct CurvePoint { x: float, temp: int, duty: int }
 export struct ZoneItem { key: string, name: string, x: float, y: float, w: float, h: float }
 export struct FanItem { name: string, x: float, y: float, w: float, h: float, arrow: int, wall: int, intake: bool, big: bool, source: int, note: string, linked: bool }
 export struct EffectItem { name: string, from: color, to: color, colors: int, speed: bool, shape: bool }
+export struct KeyItem { label: string, spoken: string, x: float, y: float, w: float, h: float, painted: bool, follows: bool, light: bool, from: color, to: color }
 export struct Swatch { value: color }
 export struct Parsed { ok: bool, value: color }
 
@@ -780,6 +781,49 @@ export component ColorEditor inherits VerticalLayout {
         track: @linear-gradient(90deg, #ffffff 0%, hsv(root.hue, 1, 1) 100%);
         changed(v) => { root.picked(hsv(root.hue, max(v / 100, 0.02), max(root.val, 0.02))); }
     }
+}
+
+// Clavier à peindre : un clic ou un glissé.
+export component KeyBoard inherits Rectangle {
+    in property <[KeyItem]> keys;
+    in property <float> units: 22.5;
+    in property <float> rows: 6.25;
+    callback painted(float, float, bool);
+    callback chosen(int);
+    property <length> unit: root.width / root.units;
+    height: self.unit * root.rows;
+    for k[i] in root.keys: Rectangle {
+        x: k.x * root.unit + 1.5px;
+        y: k.y * root.unit + 1.5px;
+        width: k.w * root.unit - 3px;
+        height: k.h * root.unit - 3px;
+        border-radius: 5px;
+        background: k.painted ? k.from : k.follows ? @linear-gradient(135deg, k.from.with-alpha(0.38) 0%, k.to.with-alpha(0.38) 100%) : Theme.panel;
+        border-width: k.painted ? 0px : 1px;
+        border-color: Theme.line;
+        accessible-role: button;
+        accessible-label: k.spoken;
+        accessible-checkable: true;
+        accessible-checked: k.painted;
+        accessible-action-default => { root.chosen(i); }
+        Text { width: 100%; height: 100%; text: k.label; color: k.light ? #10131a : k.painted || k.follows ? #ffffff : Theme.muted; font-size: k.label.character-count > 2 ? 9px : 12px; horizontal-alignment: center; vertical-alignment: center; }
+    }
+    area := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { root.painted(self.mouse-x / self.width, self.mouse-y / self.height, true); } }
+        moved => { root.painted(self.mouse-x / self.width, self.mouse-y / self.height, false); }
+    }
+}
+
+// Silence ou à fond, pour un moment.
+export component TimedPills inherits HorizontalLayout {
+    in property <int> current;
+    in property <string> text;
+    in property <bool> enabled: true;
+    callback picked(int);
+    spacing: 8px;
+    Pill { horizontal-stretch: 1; compact: true; enabled: root.enabled; chosen: root.current == 1; text: root.current == 1 ? root.text : @tr("Silence 1 h"); clicked => { root.picked(1); } }
+    Pill { horizontal-stretch: 1; compact: true; enabled: root.enabled; chosen: root.current == 2; text: root.current == 2 ? root.text : @tr("À fond 15 min"); clicked => { root.picked(2); } }
 }
 
 export component EffectPicker inherits VerticalLayout {

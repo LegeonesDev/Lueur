@@ -62,16 +62,30 @@ Toute modification de `src/bin/lueur-ram.rs`, `src/pawn.rs`, `src/cpu.rs`, `src/
 - `src/hotkeys.rs` : raccourcis globaux. Ctrl + Alt + lettre ou chiffre est refusé, car c'est AltGr.
 - Sauvegarde et import dans Réglages ; l'import garde les anciens réglages dans `config.avant-import.json`.
 
+## Zones du clavier
+
+- `src/keys.rs` : plan des touches dans l'ordre des LED, groupes et modèles. Une touche est désignée par son code de balayage ; les lettres affichées viennent de la langue du clavier dans Windows. `src/keys_ui.rs` : la page « Clavier ».
+- `Profile::keys` se range avec l'effet : un profil aux lumières éteintes n'y touche pas.
+- Le firmware du Keychron ignore la luminosité par touche. Pour éteindre une touche, `keychron.rs` utilise son mode à deux zones (effet 24) : zone 0, couleur par touche ; zone 1, effet « à la frappe », noir au repos. Les zones et effets d'origine sont lus au départ et rendus à la fermeture. Commandes A8 : 0x0C lit les zones, 0x0D les écrit, 0x0E lit les effets, 0x0F les écrit ; jamais 0x02, qui enregistre.
+- Une image avec des touches noires éteint donc vraiment ces touches, quel que soit l'effet.
+
+## Mode provisoire
+
+`Engine::set_timed` pose un refroidissement par-dessus les réglages (`Engine::live`), sans les modifier. Il s'arrête à l'heure dite, ou dès que l'utilisateur choisit un profil, une courbe ou une pompe. Un profil automatique ne l'arrête pas.
+
 ## Alertes et historique
 
 - `src/alerts.rs` : pompe sous 300 tr/min pendant 10 s, ventilateur arrêté 20 s, H115i muet 2 min, liquide trop chaud. Un ventilateur ne compte que s'il a déjà tourné (`alerts.turning`) et si on lui demande au moins 25 %.
 - Une panne prévient une fois, et reste affichée en haut de la fenêtre tant qu'elle dure. Les pannes graves jouent aussi un son, car Windows ne montre pas les notifications pendant un jeu.
+- Les pannes graves mettent aussi les lumières au rouge (`Engine::alarm`), par-dessus tout le reste, tant qu'elles durent.
 - Batterie de la souris : un avis au niveau choisi (après le jeu en cours), un autre à 10 %.
 - `src/history.rs` : 720 cases par durée (5 s, 2 min, 1 h), moyenne et maximum, dans `historique.json`, écrit toutes les 10 min et à la fermeture.
 
 `src/airflow.rs` estime le flux (écoulement potentiel 2D) ; `src/tray.rs` gère l'icône et le panneau rapide.
 
 `cargo build --profile essai` compile plus vite pour les essais.
+
+`scripts\nettoyer.ps1` retire de `target` les compilations des anciennes versions (`publier.ps1` le lance à la fin). Pas `cargo clean` seul : il efface aussi les installeurs.
 
 ## Autres marques, avec OpenRGB
 

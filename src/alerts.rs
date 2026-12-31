@@ -28,6 +28,8 @@ pub struct AlertConfig {
     pub cooling: bool,
     /// Niveau de batterie qui prévient ; 0 = jamais.
     pub battery: u8,
+    /// Mettre toutes les lumières au rouge pour une panne grave.
+    pub lights: bool,
     /// Faire aussi clignoter la souris.
     pub blink: bool,
     /// Dernier niveau annoncé pendant cette décharge ; 0 = aucun.
@@ -38,7 +40,7 @@ pub struct AlertConfig {
 
 impl Default for AlertConfig {
     fn default() -> Self {
-        Self { cooling: true, battery: 20, blink: false, told: 0, turning: [false; FANS] }
+        Self { cooling: true, lights: true, battery: 20, blink: false, told: 0, turning: [false; FANS] }
     }
 }
 
@@ -153,7 +155,7 @@ pub fn row_name(engine: &Engine, i: usize) -> String {
 
 /// Alimente le suivi de l'encrassement et annonce une vraie hausse.
 fn care(engine: &Engine, watts: Option<f32>, load: Option<f32>, headers: Option<Readings>, tell: bool) {
-    let (cfg, s, now) = (engine.config(), engine.sensors(), history::now());
+    let (cfg, s, now) = (engine.live(), engine.sensors(), history::now());
     let radiator = s.cooling.map(|c| (((c.fans[0].0 as u32 + c.fans[1].0 as u32) / 2) as u16, c.fans[0].1));
     let playing = engine.game().is_some();
     let reading = Reading {
@@ -195,7 +197,11 @@ fn read_fans(cooling: Option<CoolingStatus>, headers: Option<Readings>) -> Fans 
 /// Montre à quoi ressemble une alerte.
 pub fn sample(engine: &Engine) {
     tray::notify(pick("Essai d'alerte", "Test alert"), pick("Lueur te préviendra comme ceci.", "This is how Lueur will warn you."), false);
-    if engine.config().alerts.blink {
+    let cfg = engine.config().alerts;
+    if cfg.lights {
+        engine.alarm(Duration::from_secs(4));
+    }
+    if cfg.blink {
         engine.blink();
     }
 }
@@ -225,6 +231,10 @@ pub fn run(engine: &Engine, changed: impl Fn()) {
             }
         } else {
             ongoing.retain(|t| *t == Trouble::Hot);
+        }
+        if cfg.cooling && cfg.lights && ongoing.iter().any(|t| t.critical()) {
+            // prolongé à chaque tour, tant que la panne dure
+            engine.alarm(PERIOD * 3);
         }
         let list = ongoing.iter().map(|t| t.text(&names)).map(|(title, text)| format!("{title}. {text}")).collect();
         engine.set_troubles(list);

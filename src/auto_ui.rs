@@ -35,6 +35,7 @@ pub fn push(app: &App, engine: &Engine) {
     app.set_alert_cooling(c.alerts.cooling);
     app.set_alert_battery(c.alerts.battery as i32);
     app.set_alert_blink(c.alerts.blink);
+    app.set_alert_lights(c.alerts.lights);
     let a = c.auto;
     // lignes recréées : un champ déjà touché ne suit plus le modèle
     app.set_rules(ModelRc::new(VecModel::from_iter(a.rules.iter().map(|r| RuleItem { program: r.program.as_str().into(), profile: r.profile.as_str().into() }))));
@@ -149,6 +150,7 @@ pub fn wire(app: &App, engine: &Arc<Engine>, changed: impl Fn() + Clone + 'stati
             c.alerts.cooling = a.get_alert_cooling();
             c.alerts.battery = a.get_alert_battery().clamp(0, 100) as u8;
             c.alerts.blink = a.get_alert_blink();
+            c.alerts.lights = a.get_alert_lights();
         });
         done();
     });

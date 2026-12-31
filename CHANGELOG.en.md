@@ -2,6 +2,13 @@
 
 English release notes, shown in Lueur and on the site. The French ones, with older versions, are in CHANGELOG.md.
 
+## 0.9.0
+
+- Keyboard: one colour per key or per group (letters, digits, F1 to F12, arrows…), with the others truly off. Three ready-made templates: Code, Night and Game. With the Keychron V6 Ultra.
+- “Light only the keyboard” turns the rest of the PC dark, for working at night. Everything can be kept in a profile.
+- “Quiet for 1 h” and “Full speed 15 min” from the icon or Cooling, then your settings come back on their own.
+- If the pump stops or the coolant overheats, all lights turn red, even when they were off. You can turn this off in Settings.
+
 ## 0.8.1
 
 - Effects: no more small scrollbar with two colours.

@@ -95,7 +95,39 @@ impl PartialEq for CoolingConfig {
     }
 }
 
+/// Réglage provisoire, qui s'arrête tout seul sans toucher aux profils.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Timed {
+    Quiet,
+    Full,
+}
+
+impl Timed {
+    pub fn minutes(self) -> u64 {
+        match self {
+            Self::Quiet => 60,
+            Self::Full => 15,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Quiet => pick("Silence", "Quiet"),
+            Self::Full => pick("À fond", "Full speed"),
+        }
+    }
+}
+
 impl CoolingConfig {
+    /// Ces réglages pendant un mode provisoire. Les sécurités de température restent.
+    pub fn during(&self, timed: Timed) -> Self {
+        let base = Self { trims: [0; 5], hold: None, ..self.clone() };
+        match timed {
+            Timed::Quiet => Self { pump: PumpMode::Quiet, preset: 0, ..base },
+            Timed::Full => Self { pump: PumpMode::Extreme, preset: CUSTOM, radiator: [100; EDIT_POINTS], case: [100; EDIT_POINTS], ..base },
+        }
+    }
+
     /// Un rang inconnu (fichier modifié) vaut « Perso ».
     fn kind(&self) -> usize {
         if self.preset == TARGET { TARGET } else { self.preset.min(CUSTOM) }
@@ -279,6 +311,16 @@ mod tests {
 
     fn with(preset: usize) -> CoolingConfig {
         CoolingConfig { preset, ..Default::default() }
+    }
+
+    #[test]
+    fn timed_modes_are_loud_or_quiet_and_safe() {
+        let mine = CoolingConfig { preset: TARGET, trims: [-20; 5], hold: Some(30), ..Default::default() };
+        let full = mine.during(Timed::Full);
+        assert!(full.curve().iter().all(|p| p.1 == 100) && full.case_duty(30.0, 25.0, None) == 100);
+        let quiet = mine.during(Timed::Quiet);
+        assert_eq!((quiet.curve(), quiet.pump, quiet.hold), (PRESETS[0].1, PumpMode::Quiet, None));
+        assert_eq!(quiet.case_duty(90.0, 25.0, None), 100, "un PC qui chauffe est refroidi quand même");
     }
 
     #[test]

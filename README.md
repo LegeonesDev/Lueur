@@ -9,6 +9,7 @@ Lueur controls RGB lighting **and** cooling on a Windows PC, in one small native
 - **Profiles** change lights, fans and pump together: from the tray, a shortcut, the command line, a schedule, or when a game starts.
 - **Cooling**: ready-made or hand-drawn curves, or a target temperature that Lueur holds with the slowest possible fan speed.
 - **Alerts** when the pump or a fan stops, when the liquid gets too hot, and when the PC runs hotter than it used to at the same load.
+- **Keyboard zones**: a colour per key or group, the rest off, and an option to light only the keyboard at night.
 - **Airflow** view of the case, with advice when a fan works against the others.
 
 The interface is in English or French, following Windows or your choice in Settings.
@@ -25,7 +26,7 @@ Lueur drives only these exact models by itself:
 | MSI RTX 3080 Gaming X Trio | lights, temperature |
 | G.Skill Trident Z RGB | lights, on AMD platforms, through [PawnIO](https://pawnio.eu) |
 | Logitech G502 X Plus | lights, battery, DPI per profile |
-| Keychron V6 Ultra 8K | lights, over USB |
+| Keychron V6 Ultra 8K | lights with a colour per key, over USB |
 
 Devices that support Windows Dynamic Lighting (HID LampArray) can be turned on in the Devices page. This is experimental: it follows the standard but has not been tried on real hardware yet, so reports are welcome.
 

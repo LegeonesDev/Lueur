@@ -166,7 +166,10 @@ impl CaseFans {
         let mut cpu: Option<f32> = None;
         let (mut target, mut stepped, mut held) = (Target::default(), Instant::now(), None);
         while !engine.quitting() {
-            let cfg = engine.config();
+            if engine.timed_out() {
+                tray::changed();
+            }
+            let cfg = engine.live();
             let s = engine.sensors();
             let hot = s.gpu.is_none_or(|t| t > TEST_MAX.0) || s.cooling.is_none_or(|c| c.liquid > TEST_MAX.1);
             {

@@ -4,10 +4,11 @@
 use crate::care::Care;
 use crate::case_fans::CaseFans;
 use crate::config::Config;
-use crate::cooling::{CoolingConfig, CoolingStatus};
+use crate::cooling::{CoolingConfig, CoolingStatus, Timed};
 use crate::devices::{msi_gpu::NvGpu, openrgb, Driver, RgbDevice, Zone, DRIVERS};
 use crate::effects::{self, Clock, Kind, Point};
 use crate::history::{self, Cell, History};
+use crate::keys::{self, KeysConfig};
 use crate::journal;
 use crate::types::Rgb;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
@@ -62,6 +63,8 @@ const HISTORY_STEP: Duration = Duration::from_secs(history::STEPS[0]);
 /// Clignotement d'alerte de la souris : trois éclats.
 const BLINK: Duration = Duration::from_millis(400);
 const BLINKS: u32 = 3;
+/// Pilote dont les touches peuvent avoir chacune leur couleur.
+pub const KEYBOARD: &str = "keyboard";
 
 /// Affichage provisoire demandé par la fenêtre, jamais enregistré.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -89,6 +92,10 @@ pub struct Engine {
     /// Pannes en cours, en clair.
     troubles: Mutex<Vec<String>>,
     blink: Mutex<Option<Instant>>,
+    /// Tout passe au rouge jusque-là : panne grave.
+    alarm: Mutex<Option<Instant>>,
+    /// Refroidissement provisoire, et sa fin.
+    timed: Mutex<Option<(Timed, Instant)>>,
     /// PC verrouillé ou inactif : lumières éteintes, sans toucher aux réglages.
     pub away: AtomicBool,
     /// Jeu en cours, s'il y en a un.
@@ -119,6 +126,8 @@ impl Engine {
             hold: Mutex::default(),
             troubles: Mutex::default(),
             blink: Mutex::default(),
+            alarm: Mutex::default(),
+            timed: Mutex::default(),
             away: AtomicBool::new(false),
             game: Mutex::default(),
             recent: Mutex::default(),
@@ -153,6 +162,12 @@ impl Engine {
     /// Ce qu'il faut afficher : les réglages, plus l'élément mis en évidence.
     fn scene(&self) -> (Config, Option<String>) {
         let mut cfg = self.config();
+        if self.alarmed() {
+            (cfg.lights_on, cfg.brightness, cfg.keys.on) = (true, 1.0, false);
+            (cfg.effect.kind, cfg.effect.color1, cfg.effect.speed) = (Kind::Breathing, Rgb::new(255, 0, 0), 1.0);
+            cfg.devices.values_mut().for_each(|d| d.brightness = 1.0);
+            return (cfg, None);
+        }
         match self.focus.lock().unwrap_or_else(|e| e.into_inner()).clone() {
             Focus::None => {
                 cfg.lights_on &= !self.away.load(Relaxed);
@@ -160,7 +175,7 @@ impl Engine {
             }
             Focus::Zone(key) => (cfg, Some(key)),
             Focus::Color(c) => {
-                (cfg.lights_on, cfg.brightness) = (true, 1.0);
+                (cfg.lights_on, cfg.brightness, cfg.keys.on) = (true, 1.0, false);
                 (cfg.effect.kind, cfg.effect.color1) = (Kind::Solid, c);
                 (cfg, None)
             }
@@ -181,7 +196,51 @@ impl Engine {
 
     /// Réglages de refroidissement, avec la puissance imposée du moment.
     fn cooling(&self) -> CoolingConfig {
-        CoolingConfig { hold: *self.hold.lock().unwrap_or_else(|e| e.into_inner()), ..self.config().cooling }
+        CoolingConfig { hold: *self.hold.lock().unwrap_or_else(|e| e.into_inner()), ..self.live().cooling }
+    }
+
+    /// Réglages réellement suivis : ceux de l'utilisateur, plus le mode provisoire.
+    pub fn live(&self) -> Config {
+        let mut c = self.config();
+        if let Some((mode, _)) = self.timed().filter(|_| c.cooling.enabled) {
+            c.cooling = c.cooling.during(mode);
+        }
+        c
+    }
+
+    /// Mode provisoire en cours, et le temps qu'il lui reste.
+    pub fn timed(&self) -> Option<(Timed, Duration)> {
+        let t = *self.timed.lock().unwrap_or_else(|e| e.into_inner());
+        t.map(|(mode, end)| (mode, end.saturating_duration_since(Instant::now()))).filter(|t| !t.1.is_zero())
+    }
+
+    pub fn set_timed(&self, mode: Option<Timed>) {
+        let new = mode.map(|m| (m, Instant::now() + Duration::from_secs(m.minutes() * 60)));
+        let old = std::mem::replace(&mut *self.timed.lock().unwrap_or_else(|e| e.into_inner()), new);
+        if old.is_some() || new.is_some() {
+            self.cooling_rev.fetch_add(1, Relaxed);
+            self.case.wake();
+            journal::log(&mode.map_or("mode provisoire terminé".into(), |m| format!("mode provisoire : {m:?}, {} min", m.minutes())));
+        }
+    }
+
+    /// Vrai une seule fois, quand le mode provisoire vient de finir.
+    pub fn timed_out(&self) -> bool {
+        let over = self.timed.lock().unwrap_or_else(|e| e.into_inner()).is_some_and(|t| t.1 <= Instant::now());
+        if over {
+            self.set_timed(None);
+        }
+        over
+    }
+
+    /// Met toutes les lumières au rouge pendant ce temps, même éteintes.
+    pub fn alarm(&self, time: Duration) {
+        *self.alarm.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now() + time);
+        self.refresh();
+    }
+
+    fn alarmed(&self) -> bool {
+        self.alarm.lock().unwrap_or_else(|e| e.into_inner()).is_some_and(|end| Instant::now() < end)
     }
 
     pub fn set_hold(&self, duty: Option<u8>) {
@@ -323,7 +382,9 @@ impl Engine {
                 any |= self.render_slot(slot, &cfg, only.as_deref(), clock, blink.filter(|_| slot.driver.id == "mouse"));
             }
 
-            let animated = blink.is_some() || (any && cfg.lights_on && effects::info(cfg.effect.kind).speed);
+            // clavier seul, sans effet : rien ne bouge
+            let still = cfg.keys.only_keyboard() && !cfg.keys.effect;
+            let animated = blink.is_some() || (any && cfg.lights_on && !still && effects::info(cfg.effect.kind).speed);
             let wait = if animated { FRAME.saturating_sub(started.elapsed()) } else { Duration::from_millis(1000) };
             let mut dirty = self.dirty.lock().unwrap_or_else(|e| e.into_inner());
             if !*dirty && !wait.is_zero() {
@@ -343,13 +404,15 @@ impl Engine {
         if !online || !dc.enabled {
             return false;
         }
-        let level = if cfg.lights_on { cfg.brightness * dc.brightness } else { 0.0 };
+        let level = level(cfg, id);
+        let keys = cfg.keys.on.then_some(&cfg.keys).filter(|_| id == KEYBOARD);
         let mut frame = Vec::with_capacity(zones.iter().map(|z| z.leds.len()).sum());
         for zone in zones.iter() {
             let [x, y, w, h] = zone_rect(cfg, id, zone);
             let hidden = zone_hidden(cfg, id, zone);
             let chosen = only.map(|key| key.split_once('/') == Some((id, zone.id.as_str())));
-            for led in &zone.leds {
+            let board = if keys.is_some() { keys::board(zone.leds.len()) } else { vec![] };
+            for (i, led) in zone.leds.iter().enumerate() {
                 let seed = frame.len() as u32 ^ (id.len() as u32) << 16;
                 let p = Point { u: (x + led[0] * w) / CANVAS.0, v: (y + led[1] * h) / CANVAS.0, seed };
                 frame.push(match chosen {
@@ -357,7 +420,10 @@ impl Engine {
                     Some(false) => Rgb::BLACK,
                     // lumières éteintes : du blanc, pour quand même le repérer
                     Some(true) if level <= 0.0 => Rgb::new(255, 255, 255),
-                    _ => effects::sample(&cfg.effect, p, clock).scale(level),
+                    _ => match keys.zip(board.get(i)) {
+                        Some((k, key)) => key_color(k, key.id, || effects::sample(&cfg.effect, p, clock)).scale(level),
+                        None => effects::sample(&cfg.effect, p, clock).scale(level),
+                    },
                 });
             }
         }
@@ -504,7 +570,8 @@ impl Engine {
                 let start = Instant::now();
                 let (cfg, only) = self.scene();
                 let hidden = only.is_some_and(|key| key.split('/').next() != Some(slot.driver.id));
-                let level = if cfg.lights_on && !hidden { cfg.brightness * cfg.device(slot.driver.id).brightness } else { 0.0 };
+                let level = if hidden { 0.0 } else { level(&cfg, slot.driver.id) };
+                dev.locks(!cfg.keys.on || cfg.keys.locks)?;
                 let gain = cfg.gain(slot.driver);
                 if !dev.native(&cfg.effect, level)? {
                     let leds: Vec<Rgb> = frame.iter().map(|c| c.to_led().balance(gain)).collect();
@@ -539,6 +606,21 @@ impl Engine {
     }
 }
 
+/// Luminosité de cet appareil, de 0 à 1.
+fn level(cfg: &Config, id: &str) -> f32 {
+    let base = match id {
+        _ if !cfg.lights_on => 0.0,
+        KEYBOARD if cfg.keys.on => cfg.keys.level,
+        _ if cfg.keys.only_keyboard() => 0.0,
+        _ => cfg.brightness,
+    };
+    base * cfg.device(id).brightness
+}
+
+fn key_color(k: &KeysConfig, id: u16, effect: impl FnOnce() -> Rgb) -> Rgb {
+    k.colors.get(&id).copied().unwrap_or_else(|| if k.effect { effect() } else { Rgb::BLACK })
+}
+
 pub fn zone_name(cfg: &Config, device: &str, zone: &Zone) -> String {
     cfg.names.get(&format!("{device}/{}", zone.id)).cloned().unwrap_or_else(|| if device == openrgb::ID { zone.name.clone() } else { crate::lang::show(&zone.name) })
 }
@@ -557,4 +639,26 @@ fn heat(s: Sensors) -> f32 {
     let gpu = s.gpu.map_or(0.0, |t| (t - 35.0) / 45.0);
     let cpu = s.cpu.map_or(0.0, |t| (t - 45.0) / 40.0);
     liquid.max(gpu).max(cpu).clamp(0.0, 1.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_keyboard_can_stay_lit_alone() {
+        let mut c = Config { brightness: 0.5, ..Default::default() };
+        assert_eq!((level(&c, KEYBOARD), level(&c, "ram")), (0.5, 0.5));
+        (c.keys.on, c.keys.level) = (true, 0.2);
+        assert_eq!((level(&c, KEYBOARD), level(&c, "ram")), (0.2, 0.5));
+        c.keys.alone = true;
+        assert_eq!((level(&c, KEYBOARD), level(&c, "ram")), (0.2, 0.0));
+        c.lights_on = false;
+        assert_eq!(level(&c, KEYBOARD), 0.0);
+        let red = Rgb::new(255, 0, 0);
+        c.keys.paint([0x10], Some(red));
+        assert_eq!((key_color(&c.keys, 0x10, || Rgb::BLACK), key_color(&c.keys, 0x11, || red)), (red, Rgb::BLACK));
+        c.keys.effect = true;
+        assert_eq!(key_color(&c.keys, 0x11, || red), red);
+    }
 }

@@ -3,6 +3,7 @@
 
 use crate::auto_ui::PROFILE_KEYS;
 use crate::command::{self, Command};
+use crate::cooling::Timed;
 use crate::engine::Engine;
 use crate::lang::pick;
 use crate::ui::{icon_pixels, push_status_text, App, Flyout, SETTINGS_PAGE};
@@ -28,6 +29,7 @@ struct MenuState {
     quit: MenuItem,
     profiles: Submenu,
     lights: CheckMenuItem,
+    timed: [CheckMenuItem; 2],
     shown: Vec<(String, bool)>,
 }
 thread_local!(static MENU: RefCell<Option<MenuState>> = const { RefCell::new(None) });
@@ -40,6 +42,8 @@ pub fn speak() {
         t.quit.set_text(pick("Quitter", "Quit"));
         t.profiles.set_text(pick("Profils", "Profiles"));
         t.lights.set_text(pick("Lumières", "Lights"));
+        t.timed[0].set_text(pick("Silence 1 h", "Quiet for 1 h"));
+        t.timed[1].set_text(pick("À fond 15 min", "Full speed for 15 min"));
     });
 }
 
@@ -59,6 +63,17 @@ pub fn sync_menu(lights_on: bool, want: Vec<(String, bool)>) {
     });
 }
 
+/// Coche le mode provisoire en cours.
+fn sync_timed(engine: &Engine) {
+    let now = engine.timed().map(|t| t.0);
+    MENU.with_borrow(|t| {
+        for (item, mode) in t.iter().flat_map(|t| t.timed.iter().zip([Timed::Quiet, Timed::Full])) {
+            item.set_checked(now == Some(mode));
+            item.set_enabled(engine.config().cooling.enabled);
+        }
+    });
+}
+
 /// Actions demandées depuis l'icône, exécutées sur le fil de l'interface.
 #[derive(Clone, Copy)]
 enum Action {
@@ -68,6 +83,8 @@ enum Action {
     /// Position et taille de l'icône : x, y, largeur, hauteur.
     Panel([i32; 4]),
     Lights,
+    /// 1 = silence, 2 = à fond.
+    Timed(i32),
     Profile(i32),
     /// Les réglages ont changé hors de la fenêtre.
     Changed,
@@ -202,6 +219,7 @@ impl Panel {
         w.on_profile_applied(pick(|a, i| a.invoke_profile_applied(i)));
         w.on_curve_picked(pick(|a, i| a.invoke_curve_picked(i)));
         w.on_lights_toggled(on(|_| send(Action::Lights)));
+        w.on_timed_picked(|i| send(Action::Timed(i)));
         let weak = app.as_weak();
         w.on_brightness_changed(move |v| {
             let a = weak.unwrap();
@@ -230,6 +248,10 @@ impl Panel {
         w.set_gpu(a.get_gpu());
         w.set_cpu(a.get_cpu());
         w.set_battery(a.get_battery());
+        w.set_timed(a.get_timed());
+        w.set_timed_text(a.get_timed_text());
+        w.set_cooling_enabled(a.get_cooling_enabled());
+        sync_timed(&self.engine);
     }
 
     fn open(self: &Rc<Self>, icon: [i32; 4]) {
@@ -286,8 +308,10 @@ impl Panel {
 pub fn start(app: &App, engine: &Arc<Engine>, show: impl Fn() + 'static, lights: impl Fn() + 'static, changed: impl Fn() + 'static) -> Result<TrayIcon, Box<dyn std::error::Error>> {
     let (open, lights_item, quit) = (MenuItem::new("", true, None), CheckMenuItem::new("", true, engine.config().lights_on, None), MenuItem::new("", true, None));
     let profiles = Submenu::new("", true);
-    let menu = Menu::with_items(&[&open, &profiles, &lights_item, &PredefinedMenuItem::separator(), &quit])?;
-    MENU.set(Some(MenuState { open: open.clone(), quit: quit.clone(), profiles, lights: lights_item.clone(), shown: vec![] }));
+    let timed = [CheckMenuItem::new("", true, false, None), CheckMenuItem::new("", true, false, None)];
+    let menu = Menu::with_items(&[&open, &profiles, &lights_item, &PredefinedMenuItem::separator(), &timed[0], &timed[1], &PredefinedMenuItem::separator(), &quit])?;
+    let timed_ids = [timed[0].id().clone(), timed[1].id().clone()];
+    MENU.set(Some(MenuState { open: open.clone(), quit: quit.clone(), profiles, lights: lights_item.clone(), timed, shown: vec![] }));
     speak();
     let icon = Icon::from_rgba(icon_pixels(32), 32, 32)?;
     let tray = TrayIconBuilder::new().with_menu(Box::new(menu)).with_menu_on_left_click(false).with_tooltip("Lueur").with_icon(icon).build()?;
@@ -307,6 +331,10 @@ pub fn start(app: &App, engine: &Arc<Engine>, show: impl Fn() + 'static, lights:
         Action::Panel(icon) => panel.open(icon),
         Action::Lights => {
             lights();
+            panel.push();
+        }
+        Action::Timed(i) => {
+            weak.unwrap().invoke_timed_picked(i);
             panel.push();
         }
         Action::Profile(i) => {
@@ -331,6 +359,8 @@ pub fn start(app: &App, engine: &Arc<Engine>, show: impl Fn() + 'static, lights:
             send(Action::Show)
         } else if ev.id == lights_id {
             send(Action::Lights)
+        } else if let Some(i) = timed_ids.iter().position(|id| ev.id == *id) {
+            send(Action::Timed(i as i32 + 1))
         } else if let Some(i) = ev.id.0.strip_prefix(PROFILE_ID).and_then(|n| n.parse().ok()) {
             send(Action::Profile(i))
         } else if ev.id == quit_id {

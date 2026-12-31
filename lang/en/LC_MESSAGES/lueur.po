@@ -717,3 +717,69 @@ msgstr "Speed follows the profile and the temperatures. The BIOS takes over agai
 
 msgid "Voir ce qui part"
 msgstr "See what is sent"
+
+msgid "Clavier"
+msgstr "Keyboard"
+
+msgid "Modèles :"
+msgstr "Templates:"
+
+msgid "Couleurs par touche"
+msgstr "Colours per key"
+
+msgid "Outil"
+msgstr "Tool"
+
+msgid "Peindre"
+msgstr "Paint"
+
+msgid "Effacer"
+msgstr "Erase"
+
+msgid "Une touche effacée suit l'effet."
+msgstr "An erased key follows the effect."
+
+msgid "Une touche effacée s'éteint. Elle s'éclaire un instant quand tu appuies dessus."
+msgstr "An erased key turns off. It lights up briefly when you press it."
+
+msgid "Les autres touches"
+msgstr "Other keys"
+
+msgid "Éteintes"
+msgstr "Off"
+
+msgid "Suivent l'effet"
+msgstr "Follow the effect"
+
+msgid "N'allumer que le clavier"
+msgstr "Light only the keyboard"
+
+msgid "Le reste du PC s'éteint, pratique la nuit."
+msgstr "The rest of the PC goes dark, handy at night."
+
+msgid "Silence 1 h"
+msgstr "Quiet for 1 h"
+
+msgid "À fond 15 min"
+msgstr "Full speed 15 min"
+
+msgid "Mettre aussi toutes les lumières au rouge"
+msgstr "Also turn all lights red"
+
+msgid "Mettre toutes les lumières au rouge"
+msgstr "Turn all lights red"
+
+msgid "Pompe arrêtée ou liquide trop chaud, même lumières éteintes."
+msgstr "Pump stopped or coolant too hot, even with the lights off."
+
+msgid "Clique ou glisse pour peindre."
+msgstr "Click or drag to paint."
+
+msgid "Voyants Verr. num et maj"
+msgstr "Num and Caps Lock lights"
+
+msgid "En faire un nouveau profil"
+msgstr "Make a new profile from this"
+
+msgid "Ce profil a aussi ses couleurs de clavier. Active-le pour les changer dans Clavier."
+msgstr "This profile also has its own keyboard colours. Activate it to change them in Keyboard."

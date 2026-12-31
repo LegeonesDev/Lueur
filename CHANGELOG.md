@@ -2,6 +2,13 @@
 
 Chaque version publiée a sa section : `scripts/publier.ps1` en tire les notes affichées dans Lueur et sur le site.
 
+## 0.9.0
+
+- Clavier : une couleur par touche ou par groupe (lettres, chiffres, F1 à F12, flèches…), les autres vraiment éteintes. Trois modèles prêts : Code, Nuit et Jeu. Avec le Keychron V6 Ultra.
+- « N'allumer que le clavier » éteint le reste du PC, pour travailler la nuit. Tout se garde dans un profil.
+- « Silence 1 h » et « À fond 15 min » depuis l'icône ou Refroidissement, puis retour automatique à tes réglages.
+- Si la pompe s'arrête ou si le liquide surchauffe, toutes les lumières passent au rouge, même éteintes. Ça se coupe dans Réglages.
+
 ## 0.8.1
 
 - Effets : plus de petite barre de défilement avec deux couleurs.

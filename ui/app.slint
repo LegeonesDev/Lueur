@@ -1,13 +1,13 @@
 import { Switch, ScrollView, LineEdit, ComboBox } from "std-widgets.slint";
-import { Theme, Tools, EffectItem, CurvePoint, ZoneItem, FanItem, Swatch, Label, Title, Heading, Panel, Divider, Pill, Segments, ChartTab, Legend, NavItem, Bar, NumberField, Setting, Line, Section, Plan, DpiField, KeyField, AirPlan, CoolingChart, Gauge, ColorEditor, EffectPicker } from "widgets.slint";
-export { Tools, Parsed, EffectItem, CurvePoint, ZoneItem, FanItem, Swatch } from "widgets.slint";
+import { Theme, Tools, EffectItem, CurvePoint, ZoneItem, FanItem, Swatch, Label, Title, Heading, Panel, Divider, Pill, Segments, ChartTab, Legend, NavItem, Bar, NumberField, Setting, Line, Section, Plan, DpiField, KeyField, AirPlan, CoolingChart, Gauge, ColorEditor, EffectPicker, KeyBoard, KeyItem, TimedPills } from "widgets.slint";
+export { KeyItem, Tools, Parsed, EffectItem, CurvePoint, ZoneItem, FanItem, Swatch } from "widgets.slint";
 
 // Profil en cours de modification
 export struct Draft { lights: bool, brightness: float, effect: int, speed: float, scale: float, angle: float, color1: color, color2: color, cooling: bool, curve: int, pump: int, trim0: float, trim1: float, trim2: float, trim3: float, trim4: float, goal0: float, goal1: float, dpi: int }
 export struct CareItem { name: string, value: string, note: string, high: bool }
 export struct CalItem { name: string, text: string, avoid: string }
 export struct DeviceItem { id: string, name: string, message: string, online: bool, enabled: bool, brightness: float }
-export struct ProfileItem { name: string, summary: string, active: bool, modified: bool, hotkey: string, lit: bool, from: color, to: color }
+export struct ProfileItem { name: string, summary: string, active: bool, modified: bool, hotkey: string, lit: bool, keyed: bool, from: color, to: color }
 export struct TipItem { text: string, row: int, trim: int, action: string }
 export struct CoolItem { names: string, plug: string, speed: string, trim: float, driven: bool, named: bool }
 export struct HeaderItem { name: string, speed: string, fans: string }
@@ -142,6 +142,7 @@ export component App inherits Window {
     in-out property <bool> alert-cooling;
     in-out property <int> alert-battery;
     in-out property <bool> alert-blink;
+    in-out property <bool> alert-lights;
     callback alerts-changed();
     callback alert-sample();
     in property <string> command-line;
@@ -220,6 +221,29 @@ export component App inherits Window {
     callback share-toggled(bool);
     callback update-clicked();
 
+    // zones du clavier
+    in property <bool> has-keyboard;
+    in property <[KeyItem]> key-items;
+    in property <[string]> key-groups;
+    in property <[string]> key-presets;
+    in-out property <bool> keys-on;
+    in-out property <bool> keys-alone;
+    in-out property <bool> keys-effect;
+    in-out property <bool> keys-locks;
+    in-out property <float> keys-level;
+    in-out property <color> brush: #ffffff;
+    in-out property <bool> erasing;
+    callback key-painted(float, float, bool);
+    callback key-chosen(int);
+    callback key-group(int);
+    callback key-preset(int);
+    callback keys-changed();
+    callback keys-to-profile();
+    // refroidissement provisoire : 0 aucun, 1 silence, 2 à fond
+    in property <int> timed;
+    in property <string> timed-text;
+    callback timed-picked(int);
+
     callback effect-picked(int);
     callback params-changed();
     callback color-picked(int, color);
@@ -285,11 +309,12 @@ export component App inherits Window {
                 Rectangle { height: 8px; }
                 NavItem { text: @tr("Effets"); icon: "M12 8 A4 4 0 1 1 11.99 8 Z M12 2 V4.5 M12 19.5 V22 M2 12 H4.5 M19.5 12 H22 M4.9 4.9 L6.7 6.7 M17.3 17.3 L19.1 19.1 M4.9 19.1 L6.7 17.3 M17.3 6.7 L19.1 4.9"; active: root.page == 0; clicked => { root.page = 0; } }
                 NavItem { text: @tr("Disposition"); icon: "M3 4 H10 V13 H3 Z M14 4 H21 V9 H14 Z M14 13 H21 V20 H14 Z M3 17 H10 V20 H3 Z"; active: root.page == 1; clicked => { root.page = 1; } }
+                if root.has-keyboard: NavItem { text: @tr("Clavier"); icon: "M2 6 H22 V18 H2 Z M6 10 H8 M11 10 H13 M16 10 H18 M7 14 H17"; active: root.page == 7; clicked => { root.page = 7; } }
                 Rectangle { height: 8px; }
                 NavItem { text: @tr("Refroidissement"); icon: "M12 2 V22 M3.3 7 L20.7 17 M20.7 7 L3.3 17 M9 3.5 L12 6.5 L15 3.5 M9 20.5 L12 17.5 L15 20.5"; active: root.page == 2; clicked => { root.page = 2; } }
                 NavItem { text: @tr("Flux d'air"); icon: "M3 8 H14 A3 3 0 1 0 11 5 M3 12 H18.5 A3 3 0 1 1 15.5 15 M3 16 H10 A2.7 2.7 0 1 1 7.3 18.7"; active: root.page == 6; clicked => { root.page = 6; } }
                 Rectangle { height: 8px; }
-                NavItem { text: @tr("Appareils"); icon: "M2 6 H22 V18 H2 Z M6 10 H8 M11 10 H13 M16 10 H18 M7 14 H17"; active: root.page == 3; clicked => { root.page = 3; } }
+                NavItem { text: @tr("Appareils"); icon: "M9 2 V7 M15 2 V7 M6 7 H18 V12 A6 6 0 0 1 6 12 Z M12 18 V22"; active: root.page == 3; clicked => { root.page = 3; } }
                 NavItem { text: @tr("Réglages"); icon: "M4 7 H12 M18 7 H20 M4 17 H6 M12 17 H20 M15 4 A3 3 0 1 1 14.99 4 Z M9 14 A3 3 0 1 1 8.99 14 Z"; active: root.page == 4; clicked => { root.page = 4; } }
                 Rectangle { vertical-stretch: 1; }
                 if root.update-version != "": Pill { text: @tr("Mise à jour ") + root.update-version; clicked => { root.page = 4; } }
@@ -474,12 +499,76 @@ export component App inherits Window {
                 }
             }
 
+            if root.page == 7: VerticalLayout {
+                spacing: 14px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    height: 36px;
+                    Title { text: @tr("Clavier"); }
+                    Label { text: @tr("Clique ou glisse pour peindre."); horizontal-stretch: 1; overflow: elide; }
+                    Label { text: @tr("Modèles :"); }
+                    for name[i] in root.key-presets: Pill { text: name; clicked => { root.key-preset(i); } }
+                    Rectangle { width: 6px; }
+                    Label { text: @tr("Couleurs par touche"); color: Theme.text; }
+                    VerticalLayout { alignment: center; Switch { checked <=> root.keys-on; accessible-label: @tr("Couleurs par touche"); toggled => { root.keys-changed(); } } }
+                }
+                Rectangle {
+                    border-radius: 12px;
+                    background: Theme.well;
+                    VerticalLayout {
+                        padding: 12px;
+                        KeyBoard { keys: root.key-items; painted(x, y, first) => { root.key-painted(x, y, first); } chosen(i) => { root.key-chosen(i); } }
+                    }
+                }
+                if !root.lights-on: HorizontalLayout {
+                    spacing: 12px;
+                    Label { text: @tr("Les lumières sont éteintes."); horizontal-stretch: 1; color: Theme.warn; }
+                    Pill { compact: true; text: @tr("Les allumer"); active: true; clicked => { root.lights-on = true; root.lights-toggled(true); } }
+                }
+                ScrollView {
+                    vertical-stretch: 1;
+                    HorizontalLayout {
+                        spacing: 14px;
+                        padding-right: 12px;
+                        VerticalLayout {
+                            width: 340px;
+                            alignment: start;
+                            Section {
+                                Segments { label: @tr("Outil"); model: [@tr("Peindre"), @tr("Effacer")]; current: root.erasing ? 1 : 0; picked(i) => { root.erasing = i == 1; } }
+                                if !root.erasing: ColorEditor { title: @tr("Couleur"); value: root.brush; swatches: root.swatches; picked(c) => { root.brush = c; } }
+                                if root.erasing: Label { text: root.keys-effect ? @tr("Une touche effacée suit l'effet.") : @tr("Une touche effacée s'éteint. Elle s'éclaire un instant quand tu appuies dessus."); wrap: word-wrap; }
+                                Line { text: @tr("Voyants Verr. num et maj"); Switch { checked <=> root.keys-locks; accessible-label: @tr("Voyants Verr. num et maj"); toggled => { root.keys-changed(); } } }
+                                Pill { enabled: root.keys-on && root.lights-on; text: @tr("En faire un nouveau profil"); clicked => { root.keys-to-profile(); } }
+                            }
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: start;
+                            spacing: 14px;
+                            Section {
+                                for row in 3: HorizontalLayout {
+                                    spacing: 8px;
+                                    for col in 3: Pill { horizontal-stretch: 1; preferred-width: 0px; compact: true; text: root.key-groups[row * 3 + col]; clicked => { root.key-group(row * 3 + col); } }
+                                }
+                            }
+                            Section {
+                                Setting { text: @tr("Luminosité"); unit: @tr(" %"); value <=> root.keys-level; changed => { root.keys-changed(); } }
+                                Line { text: @tr("Les autres touches"); Segments { label: @tr("Les autres touches"); model: [@tr("Éteintes"), @tr("Suivent l'effet")]; current: root.keys-effect ? 1 : 0; picked(i) => { root.keys-effect = i == 1; root.keys-changed(); } } }
+                                Line { text: @tr("N'allumer que le clavier"); note: @tr("Le reste du PC s'éteint, pratique la nuit."); Switch { checked <=> root.keys-alone; accessible-label: @tr("N'allumer que le clavier"); toggled => { root.keys-changed(); } } }
+                            }
+                        }
+                    }
+                }
+            }
+
             if root.page == 2: VerticalLayout {
                 spacing: 14px;
                 HorizontalLayout {
                     spacing: 10px;
                     height: 36px;
                     Title { text: @tr("Refroidissement"); horizontal-stretch: 1; }
+                    VerticalLayout { alignment: center; TimedPills { current: root.timed; text: root.timed-text; enabled: root.cooling-enabled; picked(i) => { root.timed-picked(i); } } }
+                    Rectangle { width: 4px; }
                     Label { text: @tr("Pilotés par Lueur :"); }
                     Label { text: "H115i"; color: Theme.text; }
                     VerticalLayout { alignment: center; Switch { checked <=> root.cooling-enabled; accessible-label: @tr("Piloter le refroidissement"); toggled => { root.cooling-toggled(self.checked); } } }
@@ -815,6 +904,7 @@ export component App inherits Window {
                                     if effect.speed: Setting { text: @tr("Vitesse"); unit: @tr(" %"); value <=> root.draft.speed; changed => { root.draft-changed(); } }
                                     if effect.shape: Setting { text: @tr("Largeur"); unit: @tr(" %"); value <=> root.draft.scale; changed => { root.draft-changed(); } }
                                     if effect.shape: Setting { text: @tr("Direction"); unit: "°"; maximum: 360; compass: true; value <=> root.draft.angle; changed => { root.draft-changed(); } }
+                                    if root.profiles[root.editing].keyed: Label { text: @tr("Ce profil a aussi ses couleurs de clavier. Active-le pour les changer dans Clavier."); wrap: word-wrap; }
                                 }
                                 if root.draft.lights && effect.colors >= 1: ColorEditor { title: effect.colors == 1 ? @tr("Couleur") : @tr("Couleur 1"); value: root.draft.color1; swatches: root.swatches; picked(c) => { root.draft.color1 = c; root.draft-changed(); } }
                                 if root.draft.lights && effect.colors >= 2: ColorEditor { title: @tr("Couleur 2"); value: root.draft.color2; swatches: root.swatches; picked(c) => { root.draft.color2 = c; root.draft-changed(); } }
@@ -1179,6 +1269,7 @@ export component App inherits Window {
                                 Pill { compact: true; quiet: true; text: @tr("Essayer"); clicked => { root.alert-sample(); } }
                                 VerticalLayout { alignment: center; Switch { checked <=> root.alert-cooling; accessible-label: @tr("Prévenir d'une panne de refroidissement"); toggled => { root.alerts-changed(); } } }
                             }
+                            Line { text: @tr("Mettre aussi toutes les lumières au rouge"); note: @tr("Pompe arrêtée ou liquide trop chaud, même lumières éteintes."); Switch { checked <=> root.alert-lights; accessible-label: @tr("Mettre toutes les lumières au rouge"); toggled => { root.alerts-changed(); } } }
                             Line {
                                 text: @tr("Prévenir quand la batterie de la souris baisse");
                                 note: @tr("Pendant un jeu, l'avis de batterie attend la fin, sauf à 10 %.");
@@ -1247,6 +1338,10 @@ export component Flyout inherits Window {
     in property <string> battery;
     callback profile-applied(int);
     callback curve-picked(int);
+    in property <int> timed;
+    in property <string> timed-text;
+    in property <bool> cooling-enabled;
+    callback timed-picked(int);
     callback lights-toggled();
     callback brightness-changed(float);
     callback open-clicked();
@@ -1321,6 +1416,7 @@ export component Flyout inherits Window {
             Label { text: @tr("Ventilation"); }
             Segments { label: @tr("Ventilation"); model: [@tr("Silencieux"), @tr("Équilibré"), @tr("Performance")]; current: root.curve; picked(i) => { root.curve-picked(i); } }
             Segments { label: @tr("Ventilation"); model: [@tr("Perso"), @tr("Cible")]; current: root.curve - 3; picked(i) => { root.curve-picked(i + 3); } }
+            TimedPills { current: root.timed; text: root.timed-text; enabled: root.cooling-enabled; picked(i) => { root.timed-picked(i); } }
         }
         Divider { }
         HorizontalLayout {

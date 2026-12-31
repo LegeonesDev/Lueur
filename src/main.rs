@@ -21,6 +21,8 @@ mod fan_link;
 mod history;
 mod hotkeys;
 mod journal;
+mod keys;
+mod keys_ui;
 mod lang;
 mod ram_link;
 mod share;

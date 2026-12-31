@@ -9,6 +9,7 @@ Lueur pilote les lumières RGB **et** le refroidissement d'un PC Windows, dans u
 - **Profils** : lumières, ventilateurs et pompe changent ensemble, depuis la zone de notification, un raccourci, une commande, un horaire, ou quand un jeu démarre.
 - **Refroidissement** : courbes prêtes ou à dessiner, ou une température cible que Lueur tient avec la vitesse la plus basse possible.
 - **Alertes** si la pompe ou un ventilateur s'arrête, si le liquide chauffe trop, ou si le PC chauffe plus qu'avant à effort égal.
+- **Zones du clavier** : une couleur par touche ou par groupe, le reste éteint, et la possibilité de n'allumer que le clavier la nuit.
 - **Flux d'air** : schéma du boîtier, avec des conseils quand un ventilateur travaille contre les autres.
 
 L'interface est en français ou en anglais, selon Windows ou ton choix dans Réglages.
@@ -25,7 +26,7 @@ Lueur ne pilote lui-même que ces modèles exacts :
 | MSI RTX 3080 Gaming X Trio | lumières, température |
 | G.Skill Trident Z RGB | lumières, sur plateforme AMD, avec [PawnIO](https://pawnio.eu) |
 | Logitech G502 X Plus | lumières, batterie, DPI par profil |
-| Keychron V6 Ultra 8K | lumières, en USB |
+| Keychron V6 Ultra 8K | lumières, une couleur par touche, en USB |
 
 Les lumières de beaucoup d'autres appareils passent par [OpenRGB](https://openrgb.org), en option dans la page Appareils.
 

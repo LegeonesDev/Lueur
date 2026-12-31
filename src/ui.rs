@@ -7,7 +7,7 @@ use crate::devices::{lamparray, logitech::round_dpi, openrgb};
 use crate::engine::{zone_hidden, zone_name, zone_rect, Engine, Focus, CANVAS};
 use crate::types::Rgb;
 use crate::lang::{self, decimal, percent, pick, Lang};
-use crate::{airflow::Sim, airflow_ui, alerts, auto, auto_ui, care_ui, chart_ui, hotkeys, journal, share, system, t, tray, update};
+use crate::{airflow::Sim, airflow_ui, alerts, auto, auto_ui, care_ui, chart_ui, hotkeys, journal, keys_ui, share, system, t, tray, update};
 use slint::{Color, ComponentHandle, Image, Model, ModelRc, PhysicalPosition, PhysicalSize, Rgba8Pixel, SharedPixelBuffer, Timer, TimerMode, VecModel};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -22,16 +22,16 @@ const FRAME: Duration = Duration::from_millis(66);
 const AIR_PAGE: i32 = 6;
 const COOLING_PAGE: i32 = 2;
 const DEVICES_PAGE: i32 = 3;
-const PROFILES_PAGE: i32 = 5;
+pub const PROFILES_PAGE: i32 = 5;
 pub const SETTINGS_PAGE: i32 = 4;
 const PREVIEW_SCALE: f32 = 2.0;
 const SWATCHES: [u32; 9] = [0xFF0000, 0xFF6A00, 0xFFC800, 0x00E650, 0x00D2E6, 0x1446FF, 0x8C28FF, 0xFF28A0, 0xFFFFFF];
 
-fn color(c: Rgb) -> Color {
+pub fn color(c: Rgb) -> Color {
     Color::from_rgb_u8(c.r, c.g, c.b)
 }
 
-fn rgb(c: Color) -> Rgb {
+pub fn rgb(c: Color) -> Rgb {
     Rgb::new(c.red(), c.green(), c.blue())
 }
 
@@ -117,6 +117,7 @@ pub fn run(engine: Arc<Engine>, arg: &str) -> Result<(), Box<dyn std::error::Err
     chart_ui::wire(&app, &engine, changed.clone());
     auto_ui::wire(&app, &engine, changed.clone());
     care_ui::wire(&app, &engine, changed.clone());
+    keys_ui::wire(&app, &engine, changed.clone());
 
     // rafraîchissement, actif seulement quand la fenêtre est visible
     let refresh = Rc::new(Timer::default());
@@ -273,7 +274,7 @@ fn effect_item(m: &effects::Meta) -> EffectItem {
 }
 
 /// Les deux couleurs qui résument un effet, avec celles choisies par l'utilisateur.
-fn look(e: &effects::EffectConfig) -> (Color, Color) {
+pub fn look(e: &effects::EffectConfig) -> (Color, Color) {
     let m = effects::info(e.kind);
     let own = effect_item(m);
     match m.colors {
@@ -325,6 +326,7 @@ fn push_config(app: &App, engine: &Engine) {
         auto_ui::sync_keys(&c);
     }
     chart_ui::push(app, engine, true);
+    keys_ui::push(app, engine);
     push_profiles(app, engine);
 }
 
@@ -332,6 +334,7 @@ fn push_config(app: &App, engine: &Engine) {
 pub fn push_status_text(app: &App, engine: &Engine) {
     let s = engine.sensors();
     app.set_cooling_online(s.cooling.is_some());
+    keys_ui::push_timed(app, engine);
     let dash = || slint::SharedString::from("–");
     app.set_gpu(s.gpu.map_or_else(dash, |t| format!("{t:.0}").into()));
     app.set_cpu(s.cpu.map_or_else(dash, |t| format!("{t:.0}").into()));
@@ -430,6 +433,9 @@ fn push_status(app: &App, engine: &Engine, zones: &VecModel<ZoneItem>, devices: 
         }
     }
     push_zones(app, engine, zones, false);
+    if app.get_key_items().row_count() == 0 {
+        keys_ui::push(app, engine);
+    }
     app.set_has_mouse(engine.slots.iter().any(|s| s.driver.id == "mouse" && !s.state().zones.is_empty()));
     push_profiles(app, engine);
     update::push(app);
@@ -730,7 +736,7 @@ fn to_draft(p: &Profile) -> Draft {
     }
 }
 
-/// Nom, raccourci et courbes « Perso » ne passent pas par le brouillon : ils restent.
+/// Nom, raccourci, zones du clavier et courbes « Perso » ne passent pas par le brouillon : ils restent.
 fn apply_draft(p: &mut Profile, d: &Draft) {
     (p.lights_on, p.brightness) = (d.lights, d.brightness / 100.0);
     let e = &mut p.effect;
@@ -748,6 +754,7 @@ fn wire_cooling(app: &App, engine: &Arc<Engine>, save: impl Fn() + Clone + 'stat
     let apply = {
         let (weak, engine) = (app.as_weak(), engine.clone());
         move |change: &dyn Fn(&mut crate::cooling::CoolingConfig)| {
+            engine.set_timed(None);
             engine.update(|c| change(&mut c.cooling));
             engine.case.wake();
             push_config(&weak.unwrap(), &engine);
@@ -838,7 +845,11 @@ fn wire_profiles(app: &App, engine: &Arc<Engine>, save: impl Fn() + Clone + 'sta
         }
     };
     let e = edit.clone();
-    app.on_profile_applied(move |i| e(&|c| c.apply(i as usize)));
+    let en = engine.clone();
+    app.on_profile_applied(move |i| {
+        en.set_timed(None);
+        e(&|c| c.apply(i as usize))
+    });
     let e = edit.clone();
     app.on_profile_renamed(move |i, name| {
         e(&|c| {
@@ -908,6 +919,12 @@ fn wire_profiles(app: &App, engine: &Arc<Engine>, save: impl Fn() + Clone + 'sta
 }
 
 /// Met à jour la page Profils et le menu de la zone de notification.
+/// Un profil qui n'allume que le clavier montre les couleurs du clavier.
+fn profile_look(p: &Profile) -> (Color, Color) {
+    let keys = p.keys.main_colors().filter(|_| p.keys.only_keyboard());
+    keys.map_or_else(|| look(&p.effect), |(a, b)| (color(a), color(b)))
+}
+
 fn push_profiles(app: &App, engine: &Engine) {
     let cfg = engine.config();
     let items: Vec<ProfileItem> =
@@ -916,8 +933,9 @@ fn push_profiles(app: &App, engine: &Engine) {
             .iter()
             .map(|p| ProfileItem {
                 lit: p.lights_on,
-                from: look(&p.effect).0,
-                to: look(&p.effect).1,
+                from: profile_look(p).0,
+                to: profile_look(p).1,
+                keyed: p.lights_on && p.keys.on,
                 name: p.name.as_str().into(),
                 summary: p.summary().into(),
                 active: cfg.active(p),
