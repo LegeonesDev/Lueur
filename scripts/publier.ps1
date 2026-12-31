@@ -109,4 +109,6 @@ $texte = "$sortie\notes.md"
 [IO.File]::WriteAllText($texte, ((@($notesEn) + '' + '## En français' + '' + $notes | ForEach-Object { if ($_ -and $_ -notlike '## *') { "- $_" } else { $_ } }) -join "`n"), $utf8)
 gh release create "v$version" $setup --repo LegeonesDev/Lueur --verify-tag --title "Lueur $version" --notes-file $texte
 if ($LASTEXITCODE) { Write-Warning "Version absente de GitHub : gh release create v$version" }
+# un raté du ménage ne change rien à la version déjà en ligne
+try { & "$PSScriptRoot\nettoyer.ps1" } catch { Write-Warning "ménage de target : $_" }
 Write-Host "Lueur $version est en ligne : $Site"
