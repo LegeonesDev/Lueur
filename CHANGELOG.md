@@ -2,6 +2,12 @@
 
 Chaque version publiée a sa section : `scripts/publier.ps1` en tire les notes affichées dans Lueur et sur le site.
 
+## 0.10.0
+
+- Parties : après chaque jeu, un bilan dit ce qui le limite (carte graphique, processeur, mémoire ou disque), ce qui est le plus chargé, les températures, et comment gagner des images. Il se compare à tes parties d'avant.
+- Petite vue à garder sur un autre écran : températures, charge, mémoire et profil. Elle grandit avec sa fenêtre, et ne prend jamais la main au jeu. Elle peut s'ouvrir et se fermer avec lui (Réglages).
+- Corrigé : avec un effet animé, les lumières du H115i se coupaient un instant, environ une fois par minute.
+
 ## 0.9.0
 
 - Clavier : une couleur par touche ou par groupe (lettres, chiffres, F1 à F12, flèches…), les autres vraiment éteintes. Trois modèles prêts : Code, Nuit et Jeu. Avec le Keychron V6 Ultra.

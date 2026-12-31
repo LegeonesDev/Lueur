@@ -783,3 +783,63 @@ msgstr "Make a new profile from this"
 
 msgid "Ce profil a aussi ses couleurs de clavier. Active-le pour les changer dans Clavier."
 msgstr "This profile also has its own keyboard colours. Activate it to change them in Keyboard."
+
+msgid "Parties"
+msgstr "Games"
+
+msgid "Fermer la petite vue"
+msgstr "Close the small view"
+
+msgid "Ouvrir la petite vue"
+msgstr "Open the small view"
+
+msgid "Les bilans sont coupés."
+msgstr "Game summaries are off."
+
+msgid "Les activer"
+msgstr "Turn them on"
+
+msgid "Aucun bilan pour l'instant"
+msgstr "No summary yet"
+
+msgid "Joue au moins trois minutes : Lueur dira ce que le jeu consomme le plus, ce qui le limite et comment gagner des images."
+msgstr "Play for at least three minutes: Lueur will tell what the game uses most, what limits it and how to gain frames."
+
+msgid "Le jeu n'est ni ouvert ni modifié, et tout reste sur ton PC."
+msgstr "The game is neither opened nor modified, and everything stays on your PC."
+
+msgid "Du plus chargé au moins chargé"
+msgstr "From the busiest to the least busy"
+
+msgid "Barre : la moyenne. Trait : le maximum."
+msgstr "Bar: average. Line: maximum."
+
+msgid "Au fil de la partie"
+msgstr "Over the session"
+
+msgid "Cœur du jeu"
+msgstr "Game's core"
+
+msgid "Disque"
+msgstr "Disk"
+
+msgid "début"
+msgstr "start"
+
+msgid "Passe la souris sur la courbe pour lire un moment."
+msgstr "Move the mouse over the chart to read a moment."
+
+msgid "Faire le bilan de chaque partie"
+msgstr "Summarise every game session"
+
+msgid "Prévenir quand le bilan est prêt"
+msgstr "Tell me when the summary is ready"
+
+msgid "Ouvrir la petite vue avec un jeu"
+msgstr "Open the small view with a game"
+
+msgid "Seulement sur un autre écran que le principal. Elle se ferme avec le jeu."
+msgstr "Only on a screen other than the main one. It closes with the game."
+
+msgid "Mémoire"
+msgstr "Memory"

@@ -10,6 +10,7 @@ Lueur controls RGB lighting **and** cooling on a Windows PC, in one small native
 - **Cooling**: ready-made or hand-drawn curves, or a target temperature that Lueur holds with the slowest possible fan speed.
 - **Alerts** when the pump or a fan stops, when the liquid gets too hot, and when the PC runs hotter than it used to at the same load.
 - **Keyboard zones**: a colour per key or group, the rest off, and an option to light only the keyboard at night.
+- **Game summaries**: what limits each game, what it uses and how hot it got, without opening or modifying the game. A small view can stay on another screen.
 - **Airflow** view of the case, with advice when a fan works against the others.
 
 The interface is in English or French, following Windows or your choice in Settings.

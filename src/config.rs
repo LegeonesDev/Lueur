@@ -7,6 +7,7 @@ use crate::effects::{self, EffectConfig, Kind};
 use crate::hotkeys::Hotkey;
 use crate::keys::KeysConfig;
 use crate::lang::{percent, pick, Lang};
+use crate::play::PlayConfig;
 use crate::t;
 use anyhow::{ensure, Context, Result};
 use serde::{Deserialize, Serialize};
@@ -99,6 +100,7 @@ pub struct Config {
     pub last: String,
     pub auto: AutoConfig,
     pub alerts: AlertConfig,
+    pub play: PlayConfig,
     /// Raccourci qui allume ou éteint les lumières.
     pub lights_hotkey: Option<Hotkey>,
     pub lang: Lang,
@@ -129,6 +131,7 @@ impl Default for Config {
             last: String::new(),
             auto: AutoConfig::default(),
             alerts: AlertConfig::default(),
+            play: PlayConfig::default(),
             lights_hotkey: None,
             lang: Lang::Auto,
             updates: true,

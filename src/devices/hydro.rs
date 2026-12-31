@@ -100,13 +100,16 @@ fn magic(head: &[u8]) -> [u8; 61] {
 }
 
 impl Hydro {
-    /// Une réponse perdue ou corrompue arrive de temps en temps : on retente.
+    /// Il arrive que les réponses se décalent de quelques octets (constaté : à peu près
+    /// tous les 2000 échanges). Insister n'y change rien, le contrôleur ne se recale
+    /// que dans le silence : les pauses s'allongent.
     fn send(&mut self, feature: u8, command: Option<u8>, data: &[u8]) -> Result<[u8; 64]> {
-        for _ in 0..3 {
+        const PAUSES: [u64; 5] = [20, 60, 150, 300, 600];
+        for pause in PAUSES {
             if let Ok(r) = self.send_once(feature, command, data) {
                 return Ok(r);
             }
-            std::thread::sleep(Duration::from_millis(20));
+            std::thread::sleep(Duration::from_millis(pause));
         }
         self.send_once(feature, command, data)
     }

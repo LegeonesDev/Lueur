@@ -73,6 +73,17 @@ Toute modification de `src/bin/lueur-ram.rs`, `src/pawn.rs`, `src/cpu.rs`, `src/
 
 `Engine::set_timed` pose un refroidissement par-dessus les réglages (`Engine::live`), sans les modifier. Il s'arrête à l'heure dite, ou dès que l'utilisateur choisit un profil, une courbe ou une pompe. Un profil automatique ne l'arrête pas.
 
+## Bilan de partie et petite vue
+
+- `src/usage.rs` : mesures toutes les 2 s, sans droit administrateur. Un seul appel (`NtQuerySystemInformation`, classe 5) donne le temps de processeur, la mémoire et les fils de tous les programmes : **le jeu n'est jamais ouvert**, à cause des anti-triches. Disque : compteurs du volume du jeu (`IOCTL_DISK_PERFORMANCE`), ouvert sans droit de lecture. Carte graphique : NVML, donc NVIDIA seulement.
+- `src/play.rs` : une mesure ne compte que si le jeu est au premier plan. Limite de l'instant, dans l'ordre : mémoire ≥ 94 %, carte ≥ 95 %, disque ≥ 90 %, puis fil le plus chargé ≥ 90 % ou processeur ≥ 92 %. Seuils choisis sans recul. Lueur ne mesure pas les images par seconde : il faudrait des droits administrateur.
+- Bilans gardés à partir de trois minutes, 40 au plus, dans `parties.json`, aussi écrit toutes les deux minutes pendant la partie.
+- Petite vue (`src/play_ui.rs`) : créée d'avance et cachée, puis montrée par Windows sans activation (`WS_EX_NOACTIVATE`, `SWP_NOACTIVATE`). La montrer avec Slint lui donnerait la main et réduirait un jeu en plein écran. Ouverte par un jeu, elle ne se pose jamais sur l'écran principal.
+
+## H115i : réponses décalées
+
+Tous les 2000 échanges environ (une minute avec un effet animé), les réponses se décalent de quatre octets et le contrôle échoue. Elles restent décalées tant qu'on insiste, et se recalent après un court silence : `Hydro::send` attend 20, 60, 150, 300 puis 600 ms.
+
 ## Alertes et historique
 
 - `src/alerts.rs` : pompe sous 300 tr/min pendant 10 s, ventilateur arrêté 20 s, H115i muet 2 min, liquide trop chaud. Un ventilateur ne compte que s'il a déjà tourné (`alerts.turning`) et si on lui demande au moins 25 %.

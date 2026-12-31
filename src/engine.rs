@@ -10,7 +10,9 @@ use crate::effects::{self, Clock, Kind, Point};
 use crate::history::{self, Cell, History};
 use crate::keys::{self, KeysConfig};
 use crate::journal;
+use crate::play::{Play, Plays};
 use crate::types::Rgb;
+use crate::usage::Usage;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
@@ -66,6 +68,15 @@ const BLINKS: u32 = 3;
 /// Pilote dont les touches peuvent avoir chacune leur couleur.
 pub const KEYBOARD: &str = "keyboard";
 
+/// Jeu en cours.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Game {
+    pub pid: u32,
+    pub path: String,
+    /// « jeu.exe »
+    pub name: String,
+}
+
 /// Affichage provisoire demandé par la fenêtre, jamais enregistré.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Focus {
@@ -98,8 +109,15 @@ pub struct Engine {
     timed: Mutex<Option<(Timed, Instant)>>,
     /// PC verrouillé ou inactif : lumières éteintes, sans toucher aux réglages.
     pub away: AtomicBool,
-    /// Jeu en cours, s'il y en a un.
-    pub game: Mutex<Option<String>>,
+    game: Mutex<Option<Game>>,
+    /// Bilan de la partie en cours, et ceux d'avant.
+    play: Mutex<Option<Play>>,
+    plays: Mutex<Plays>,
+    usage: Mutex<Option<Usage>>,
+    /// La petite vue est ouverte.
+    pub viewing: AtomicBool,
+    /// Une partie ou la petite vue a besoin de mesures fréquentes.
+    pub measuring: AtomicBool,
     /// Derniers programmes passés au premier plan, le plus récent d'abord.
     recent: Mutex<Vec<String>>,
     cooling_rev: AtomicU64,
@@ -130,6 +148,11 @@ impl Engine {
             timed: Mutex::default(),
             away: AtomicBool::new(false),
             game: Mutex::default(),
+            play: Mutex::default(),
+            plays: Mutex::new(Plays::load()),
+            usage: Mutex::default(),
+            viewing: AtomicBool::new(false),
+            measuring: AtomicBool::new(false),
             recent: Mutex::default(),
             cooling_rev: AtomicU64::new(1),
             watched: AtomicBool::new(false),
@@ -260,8 +283,34 @@ impl Engine {
         self.sensors.lock().unwrap_or_else(|e| e.into_inner()).cpu = t;
     }
 
-    pub fn game(&self) -> Option<String> {
+    pub fn playing(&self) -> Option<Game> {
         self.game.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    pub fn set_playing(&self, game: Option<Game>) {
+        *self.game.lock().unwrap_or_else(|e| e.into_inner()) = game;
+    }
+
+    pub fn game(&self) -> Option<String> {
+        self.playing().map(|g| g.name)
+    }
+
+    /// Partie en cours.
+    pub fn play<T>(&self, f: impl FnOnce(&mut Option<Play>) -> T) -> T {
+        f(&mut self.play.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+
+    /// Parties gardées.
+    pub fn plays<T>(&self, f: impl FnOnce(&mut Plays) -> T) -> T {
+        f(&mut self.plays.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+
+    pub fn usage(&self) -> Option<Usage> {
+        self.usage.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    pub fn set_usage(&self, usage: Option<Usage>) {
+        *self.usage.lock().unwrap_or_else(|e| e.into_inner()) = usage;
     }
 
     pub fn recent_programs(&self) -> Vec<String> {
@@ -366,7 +415,7 @@ impl Engine {
             last = started;
 
             let uses_heat = cfg.effect.kind == Kind::Temperature || self.case.needed(cfg.airflow.control);
-            let every = if uses_heat || self.watched.load(Relaxed) { Duration::from_secs(1) } else { HISTORY_STEP };
+            let every = if uses_heat || self.watched.load(Relaxed) || self.measuring.load(Relaxed) { Duration::from_secs(1) } else { HISTORY_STEP };
             if gpu_read.is_none_or(|t| t.elapsed() >= every) {
                 let t = nv.as_ref().and_then(NvGpu::temperature);
                 self.sensors.lock().unwrap_or_else(|e| e.into_inner()).gpu = t;

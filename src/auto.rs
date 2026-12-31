@@ -2,7 +2,7 @@
 //! verrouillé ou inactif.
 
 use crate::config::Profile;
-use crate::engine::Engine;
+use crate::engine::{Engine, Game};
 use crate::{history, journal, system};
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::Ordering::Relaxed;
@@ -105,6 +105,7 @@ impl AutoConfig {
 /// Jeu ou logiciel suivi, jusqu'à sa fermeture.
 struct Program {
     pid: u32,
+    path: String,
     name: String,
     game: bool,
 }
@@ -165,7 +166,7 @@ pub fn run(engine: &Engine, changed: impl Fn()) {
                 engine.remember_program(&name, RECENT);
                 let game = is_game(&path, &cfg, &system::known_games());
                 if (game || cfg.rules.iter().any(|r| r.covers(&name))) && !open.iter().any(|p| p.pid == pid) {
-                    open.push(Program { pid, name, game });
+                    open.push(Program { pid, path: path.clone(), name, game });
                 }
                 seen = path;
             }
@@ -185,7 +186,7 @@ pub fn run(engine: &Engine, changed: impl Fn()) {
                     changed();
                 }
             }
-            *engine.game.lock().unwrap_or_else(|e| e.into_inner()) = open.iter().rev().find(|p| p.game).map(|p| p.name.clone());
+            engine.set_playing(open.iter().rev().find(|p| p.game).map(|p| Game { pid: p.pid, path: p.path.clone(), name: p.name.clone() }));
         }
         let playing = open.iter().any(|p| p.game);
         let idle = cfg.idle_minutes > 0 && system::idle_time() >= Duration::from_secs(cfg.idle_minutes as u64 * 60);
@@ -229,7 +230,7 @@ mod tests {
     fn each_program_can_have_its_profile() {
         let rule = |program: &str, profile: &str| Rule { program: program.into(), profile: profile.into() };
         let mut c = AutoConfig { rules: vec![rule("Blender", "Calme"), rule("peak.exe, autre", "Vert"), rule("", "Rien")], ..Default::default() };
-        let p = |name: &str, game| Program { pid: 1, name: name.into(), game };
+        let p = |name: &str, game| Program { pid: 1, path: String::new(), name: name.into(), game };
         assert_eq!(c.profile_for(&p("blender.exe", false)), Some("Calme"));
         assert_eq!(c.profile_for(&p("peak.exe", true)), Some("Vert"));
         assert_eq!((c.profile_for(&p("wow.exe", true)), c.profile_for(&p("word.exe", false))), (Some("Gaming"), None));

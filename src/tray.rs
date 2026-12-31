@@ -29,6 +29,7 @@ struct MenuState {
     quit: MenuItem,
     profiles: Submenu,
     lights: CheckMenuItem,
+    view: CheckMenuItem,
     timed: [CheckMenuItem; 2],
     shown: Vec<(String, bool)>,
 }
@@ -42,6 +43,7 @@ pub fn speak() {
         t.quit.set_text(pick("Quitter", "Quit"));
         t.profiles.set_text(pick("Profils", "Profiles"));
         t.lights.set_text(pick("Lumières", "Lights"));
+        t.view.set_text(pick("Petite vue", "Small view"));
         t.timed[0].set_text(pick("Silence 1 h", "Quiet for 1 h"));
         t.timed[1].set_text(pick("À fond 15 min", "Full speed for 15 min"));
     });
@@ -61,6 +63,11 @@ pub fn sync_menu(lights_on: bool, want: Vec<(String, bool)>) {
             t.shown = want;
         }
     });
+}
+
+/// Coche la petite vue si elle est ouverte.
+pub fn sync_view(open: bool) {
+    MENU.with_borrow(|t| t.iter().for_each(|t| t.view.set_checked(open)));
 }
 
 /// Coche le mode provisoire en cours.
@@ -86,6 +93,10 @@ enum Action {
     /// 1 = silence, 2 = à fond.
     Timed(i32),
     Profile(i32),
+    /// Ouvre ou ferme la petite vue.
+    View,
+    /// Un jeu commence ou finit.
+    Playing(bool),
     /// Les réglages ont changé hors de la fenêtre.
     Changed,
     Quit,
@@ -100,6 +111,10 @@ fn send(action: Action) {
 /// Raccourci clavier ; appelé depuis un autre fil.
 pub fn hotkey(id: i32) {
     send(if id >= PROFILE_KEYS { Action::Profile(id - PROFILE_KEYS) } else { Action::Lights });
+}
+
+pub fn playing(on: bool) {
+    send(Action::Playing(on));
 }
 
 pub fn quit() {
@@ -158,17 +173,27 @@ fn fill(to: &mut [u16], text: &str) {
     }
 }
 
-/// Notification Windows, depuis n'importe quel fil.
-pub fn notify(title: &str, text: &str, critical: bool) {
+/// `kind` : 1 information, 2 attention, 3 erreur.
+fn balloon(title: &str, text: &str, kind: u32) {
     const INFO: u32 = 0x10;
     let shown = modify(INFO, |n| {
         fill(&mut n.title, title);
         fill(&mut n.text, text);
-        n.kind = if critical { 3 } else { 2 };
+        n.kind = kind;
     });
     if !shown {
         journal::log("notification refusée par Windows");
     }
+}
+
+/// Simple information, sans signe d'alerte.
+pub fn inform(title: &str, text: &str) {
+    balloon(title, text, 1);
+}
+
+/// Notification Windows, depuis n'importe quel fil.
+pub fn notify(title: &str, text: &str, critical: bool) {
+    balloon(title, text, if critical { 3 } else { 2 });
     // pendant un jeu, Windows range les notifications sans les montrer
     if critical {
         system::alarm();
@@ -308,10 +333,11 @@ impl Panel {
 pub fn start(app: &App, engine: &Arc<Engine>, show: impl Fn() + 'static, lights: impl Fn() + 'static, changed: impl Fn() + 'static) -> Result<TrayIcon, Box<dyn std::error::Error>> {
     let (open, lights_item, quit) = (MenuItem::new("", true, None), CheckMenuItem::new("", true, engine.config().lights_on, None), MenuItem::new("", true, None));
     let profiles = Submenu::new("", true);
+    let view = CheckMenuItem::new("", true, false, None);
     let timed = [CheckMenuItem::new("", true, false, None), CheckMenuItem::new("", true, false, None)];
-    let menu = Menu::with_items(&[&open, &profiles, &lights_item, &PredefinedMenuItem::separator(), &timed[0], &timed[1], &PredefinedMenuItem::separator(), &quit])?;
+    let menu = Menu::with_items(&[&open, &profiles, &lights_item, &view, &PredefinedMenuItem::separator(), &timed[0], &timed[1], &PredefinedMenuItem::separator(), &quit])?;
     let timed_ids = [timed[0].id().clone(), timed[1].id().clone()];
-    MENU.set(Some(MenuState { open: open.clone(), quit: quit.clone(), profiles, lights: lights_item.clone(), timed, shown: vec![] }));
+    MENU.set(Some(MenuState { open: open.clone(), quit: quit.clone(), profiles, lights: lights_item.clone(), view: view.clone(), timed, shown: vec![] }));
     speak();
     let icon = Icon::from_rgba(icon_pixels(32), 32, 32)?;
     let tray = TrayIconBuilder::new().with_menu(Box::new(menu)).with_menu_on_left_click(false).with_tooltip("Lueur").with_icon(icon).build()?;
@@ -337,6 +363,8 @@ pub fn start(app: &App, engine: &Arc<Engine>, show: impl Fn() + 'static, lights:
             weak.unwrap().invoke_timed_picked(i);
             panel.push();
         }
+        Action::View => weak.unwrap().invoke_view_toggled(),
+        Action::Playing(on) => weak.unwrap().invoke_game_changed(on),
         Action::Profile(i) => {
             // Windows a déjà basculé la coche cliquée : on redessine le menu
             MENU.with_borrow_mut(|t| t.iter_mut().for_each(|t| t.shown.clear()));
@@ -353,12 +381,14 @@ pub fn start(app: &App, engine: &Arc<Engine>, show: impl Fn() + 'static, lights:
         }
     })));
 
-    let (open_id, lights_id, quit_id) = (open.id().clone(), lights_item.id().clone(), quit.id().clone());
+    let (open_id, lights_id, quit_id, view_id) = (open.id().clone(), lights_item.id().clone(), quit.id().clone(), view.id().clone());
     MenuEvent::set_event_handler(Some(Arc::new(move |ev: MenuEvent| {
         if ev.id == open_id {
             send(Action::Show)
         } else if ev.id == lights_id {
             send(Action::Lights)
+        } else if ev.id == view_id {
+            send(Action::View)
         } else if let Some(i) = timed_ids.iter().position(|id| ev.id == *id) {
             send(Action::Timed(i as i32 + 1))
         } else if let Some(i) = ev.id.0.strip_prefix(PROFILE_ID).and_then(|n| n.parse().ok()) {

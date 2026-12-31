@@ -24,6 +24,8 @@ mod journal;
 mod keys;
 mod keys_ui;
 mod lang;
+mod play;
+mod play_ui;
 mod ram_link;
 mod share;
 mod signed;
@@ -33,6 +35,7 @@ mod tray;
 mod types;
 mod ui;
 mod update;
+mod usage;
 
 use system::Signal;
 
@@ -75,6 +78,7 @@ fn main() {
         journal::log(&format!("ERREUR de l'interface : {e}"));
     }
     let _ = engine.config().save();
+    play::finish(&engine);
     engine.save_history();
     engine.stop();
     threads.into_iter().for_each(|t| drop(t.join()));

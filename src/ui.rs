@@ -7,7 +7,7 @@ use crate::devices::{lamparray, logitech::round_dpi, openrgb};
 use crate::engine::{zone_hidden, zone_name, zone_rect, Engine, Focus, CANVAS};
 use crate::types::Rgb;
 use crate::lang::{self, decimal, percent, pick, Lang};
-use crate::{airflow::Sim, airflow_ui, alerts, auto, auto_ui, care_ui, chart_ui, hotkeys, journal, keys_ui, share, system, t, tray, update};
+use crate::{airflow::Sim, airflow_ui, alerts, auto, auto_ui, care_ui, chart_ui, hotkeys, journal, keys_ui, play, play_ui, share, system, t, tray, update};
 use slint::{Color, ComponentHandle, Image, Model, ModelRc, PhysicalPosition, PhysicalSize, Rgba8Pixel, SharedPixelBuffer, Timer, TimerMode, VecModel};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -22,6 +22,7 @@ const FRAME: Duration = Duration::from_millis(66);
 const AIR_PAGE: i32 = 6;
 const COOLING_PAGE: i32 = 2;
 const DEVICES_PAGE: i32 = 3;
+const PLAYS_PAGE: i32 = 8;
 pub const PROFILES_PAGE: i32 = 5;
 pub const SETTINGS_PAGE: i32 = 4;
 const PREVIEW_SCALE: f32 = 2.0;
@@ -118,6 +119,7 @@ pub fn run(engine: Arc<Engine>, arg: &str) -> Result<(), Box<dyn std::error::Err
     auto_ui::wire(&app, &engine, changed.clone());
     care_ui::wire(&app, &engine, changed.clone());
     keys_ui::wire(&app, &engine, changed.clone());
+    play_ui::wire(&app, &engine, changed.clone());
 
     // rafraîchissement, actif seulement quand la fenêtre est visible
     let refresh = Rc::new(Timer::default());
@@ -133,6 +135,9 @@ pub fn run(engine: Arc<Engine>, arg: &str) -> Result<(), Box<dyn std::error::Err
                 if app.get_page() == COOLING_PAGE {
                     chart_ui::push(&app, &engine, false);
                     care_ui::push(&app, &engine);
+                }
+                if app.get_page() == PLAYS_PAGE {
+                    play_ui::push(&app, &engine);
                 }
                 if remember_window(&app, &engine) {
                     save();
@@ -200,6 +205,10 @@ pub fn run(engine: Arc<Engine>, arg: &str) -> Result<(), Box<dyn std::error::Err
     {
         let engine = engine.clone();
         std::thread::spawn(move || alerts::run(&engine, tray::changed));
+    }
+    {
+        let engine = engine.clone();
+        std::thread::spawn(move || play::run(&engine));
     }
     {
         let (engine, arg) = (engine.clone(), arg.to_string());
@@ -327,6 +336,7 @@ fn push_config(app: &App, engine: &Engine) {
     }
     chart_ui::push(app, engine, true);
     keys_ui::push(app, engine);
+    play_ui::push_config(app, engine);
     push_profiles(app, engine);
 }
 

@@ -173,16 +173,94 @@ pub fn style_popup(title: &str) {
     }
 }
 
-/// Zone utile (sans la barre des tâches) de l'écran qui contient ce point.
+#[link(name = "user32")]
+extern "system" {
+    fn SetWindowPos(h: Handle, after: Handle, x: i32, y: i32, w: i32, height: i32, flags: u32) -> i32;
+    fn GetWindowRect(h: Handle, r: *mut [i32; 4]) -> i32;
+    fn ReleaseCapture() -> i32;
+    fn PostMessageW(h: Handle, message: u32, w: usize, l: isize) -> i32;
+    fn EnumDisplayMonitors(dc: Handle, clip: *const [i32; 4], each: extern "system" fn(Handle, Handle, *mut [i32; 4], isize) -> i32, data: isize) -> i32;
+}
+
+/// Cache cette fenêtre et lui interdit de prendre la main, même si on clique dessus.
+pub fn make_quiet(title: &str) {
+    const EXSTYLE: i32 = -20;
+    const TOOL: isize = 0x80;
+    const APP: isize = 0x4_0000;
+    const NO_ACTIVATE: isize = 0x0800_0000;
+    let h = window(title);
+    if h.is_null() {
+        return;
+    }
+    unsafe {
+        let round = 2u32;
+        DwmSetWindowAttribute(h, 33, &round, 4);
+        ShowWindow(h, 0);
+        SetWindowLongPtrW(h, EXSTYLE, (GetWindowLongPtrW(h, EXSTYLE) | TOOL | NO_ACTIVATE) & !APP);
+    }
+}
+
+/// Affiche une fenêtre à cette place, sans rien enlever au programme en cours.
+pub fn show_quietly(title: &str, [x, y, w, h]: [i32; 4]) {
+    const NO_ACTIVATE: u32 = 0x10;
+    const SHOW: u32 = 0x40;
+    unsafe { SetWindowPos(window(title), std::ptr::null_mut(), x, y, w, h, NO_ACTIVATE | SHOW) };
+}
+
+pub fn hide(title: &str) {
+    unsafe { ShowWindow(window(title), 0) };
+}
+
+/// Place d'une fenêtre : x, y, largeur, hauteur.
+pub fn window_rect(title: &str) -> Option<[i32; 4]> {
+    let (h, mut r) = (window(title), [0; 4]);
+    (!h.is_null() && unsafe { GetWindowRect(h, &mut r) } != 0).then(|| [r[0], r[1], r[2] - r[0], r[3] - r[1]])
+}
+
+/// La fenêtre suit la souris jusqu'au relâchement, comme par sa barre de titre.
+pub fn drag(title: &str) {
+    const TITLE_BAR_DOWN: u32 = 0xA1;
+    const CAPTION: usize = 2;
+    unsafe {
+        ReleaseCapture();
+        PostMessageW(window(title), TITLE_BAR_DOWN, CAPTION, 0);
+    }
+}
+
+fn monitor(h: Handle) -> MonitorInfo {
+    let mut info = MonitorInfo { size: std::mem::size_of::<MonitorInfo>() as u32, monitor: [0; 4], work: [0, 0, 1920, 1040], flags: 0 };
+    unsafe { GetMonitorInfoW(h, &mut info) };
+    info
+}
+
+/// Zone utile du premier écran qui n'est pas le principal.
+pub fn other_screen() -> Option<[i32; 4]> {
+    extern "system" fn each(h: Handle, _: Handle, _: *mut [i32; 4], found: isize) -> i32 {
+        let m = monitor(h);
+        if m.flags & 1 != 0 {
+            return 1;
+        }
+        // SAFETY : `found` est l'adresse donnée juste en dessous, encore valable.
+        unsafe { *(found as *mut Option<[i32; 4]>) = Some(m.work) };
+        0
+    }
+    let mut found = None::<[i32; 4]>;
+    unsafe { EnumDisplayMonitors(std::ptr::null_mut(), std::ptr::null(), each, &mut found as *mut _ as isize) };
+    found
+}
+
+pub fn on_main_screen(x: i32, y: i32) -> bool {
+    monitor(unsafe { MonitorFromPoint(Point(x, y), 2) }).flags & 1 != 0
+}
+
 /// Ce point est sur un écran branché.
 pub fn on_screen(x: i32, y: i32) -> bool {
     !unsafe { MonitorFromPoint(Point(x, y), 0) }.is_null()
 }
 
+/// Zone utile (sans la barre des tâches) de l'écran qui contient ce point.
 pub fn work_area(x: i32, y: i32) -> [i32; 4] {
-    let mut info = MonitorInfo { size: std::mem::size_of::<MonitorInfo>() as u32, monitor: [0; 4], work: [0, 0, 1920, 1040], flags: 0 };
-    unsafe { GetMonitorInfoW(MonitorFromPoint(Point(x, y), 2), &mut info) };
-    info.work
+    monitor(unsafe { MonitorFromPoint(Point(x, y), 2) }).work
 }
 
 #[link(name = "kernel32")]
@@ -271,6 +349,13 @@ extern "system" {
 extern "system" {
     fn GetSaveFileNameW(o: *mut FileDialog) -> i32;
     fn GetOpenFileNameW(o: *mut FileDialog) -> i32;
+}
+
+/// Numéro du programme au premier plan.
+pub fn foreground_pid() -> u32 {
+    let mut pid = 0;
+    unsafe { GetWindowThreadProcessId(GetForegroundWindow(), &mut pid) };
+    pid
 }
 
 /// Numéro et chemin du programme au premier plan.

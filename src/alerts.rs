@@ -3,7 +3,7 @@
 use crate::airflow::Source;
 use crate::care::{Reading, What};
 use crate::cooling::CoolingStatus;
-use crate::devices::nvml::Power;
+use crate::devices::nvml::Card;
 use crate::engine::Engine;
 use crate::fan_link::{Readings, HEADERS};
 use crate::lang::pick;
@@ -210,7 +210,7 @@ pub fn sample(engine: &Engine) {
 pub fn run(engine: &Engine, changed: impl Fn()) {
     let mut watch = Watch { turning: engine.config().alerts.turning, ..Default::default() };
     let (mut tested, mut tip) = (None::<Instant>, String::new());
-    let (power, mut times) = (Power::open(), (0, 0));
+    let (card, mut times) = (Card::open(), (0, 0));
     while !engine.quitting() {
         std::thread::sleep(PERIOD);
         let (cfg, sensors, case) = (engine.config().alerts, engine.sensors(), engine.case.state());
@@ -221,7 +221,7 @@ pub fn run(engine: &Engine, changed: impl Fn()) {
         let quiet = tested.is_some_and(|t| t.elapsed() < Duration::from_secs(30));
         let headers = Some(case.headers).filter(|_| case.online && !quiet);
         let (new, mut ongoing) = watch.check(Instant::now(), sensors.cooling, &read_fans(sensors.cooling, headers));
-        care(engine, power.as_ref().and_then(Power::watts), system::cpu_load(&mut times), headers, cfg.cooling);
+        care(engine, card.as_ref().and_then(Card::watts), system::cpu_load(&mut times), headers, cfg.cooling);
         let names = fan_names(engine);
         if cfg.cooling {
             for t in &new {

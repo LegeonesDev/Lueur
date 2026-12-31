@@ -194,7 +194,7 @@ impl CaseFans {
             }
             self.sweep(engine, &cfg, &s, hot);
             self.hold(engine, &cfg, &mut held);
-            if self.needed(cfg.airflow.control) {
+            if self.needed(cfg.airflow.control) || engine.measuring.load(Relaxed) {
                 used = Instant::now();
             } else if used.elapsed() > Duration::from_secs(20) && link.take().is_some() {
                 let mut st = self.lock();

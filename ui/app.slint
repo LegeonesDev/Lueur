@@ -1,5 +1,5 @@
 import { Switch, ScrollView, LineEdit, ComboBox } from "std-widgets.slint";
-import { Theme, Tools, EffectItem, CurvePoint, ZoneItem, FanItem, Swatch, Label, Title, Heading, Panel, Divider, Pill, Segments, ChartTab, Legend, NavItem, Bar, NumberField, Setting, Line, Section, Plan, DpiField, KeyField, AirPlan, CoolingChart, Gauge, ColorEditor, EffectPicker, KeyBoard, KeyItem, TimedPills } from "widgets.slint";
+import { Theme, Tools, EffectItem, CurvePoint, ZoneItem, FanItem, Swatch, Label, Title, Heading, Panel, Divider, Pill, Segments, ChartTab, Legend, NavItem, Bar, NumberField, Setting, Line, Section, Plan, DpiField, KeyField, AirPlan, CoolingChart, Gauge, ColorEditor, EffectPicker, KeyBoard, KeyItem, TimedPills, ChartLine } from "widgets.slint";
 export { KeyItem, Tools, Parsed, EffectItem, CurvePoint, ZoneItem, FanItem, Swatch } from "widgets.slint";
 
 // Profil en cours de modification
@@ -13,6 +13,10 @@ export struct CoolItem { names: string, plug: string, speed: string, trim: float
 export struct HeaderItem { name: string, speed: string, fans: string }
 export struct RuleItem { program: string, profile: string }
 export struct SlotItem { from: string, to: string, profile: string, bad: bool }
+
+export struct PlayItem { name: string, when: string, limit: string, live: bool }
+export struct UseItem { name: string, mean: float, max: float, value: string, note: string, limit: bool }
+export struct HeatItem { name: string, value: string, note: string, load: float }
 
 export component App inherits Window {
     title: "Lueur";
@@ -244,6 +248,33 @@ export component App inherits Window {
     in property <string> timed-text;
     callback timed-picked(int);
 
+    // bilans de partie
+    in-out property <bool> play-on;
+    in-out property <bool> play-notify;
+    in-out property <bool> play-auto-view;
+    callback play-changed();
+    in property <[PlayItem]> plays;
+    in-out property <int> play-chosen;
+    callback play-picked(int);
+    callback play-removed();
+    in property <string> play-title;
+    in property <string> play-text;
+    in property <string> play-compare;
+    in property <string> play-beside;
+    in property <string> play-length;
+    in property <bool> play-live;
+    in property <[UseItem]> play-uses;
+    in property <[HeatItem]> play-heats;
+    in property <[string]> play-tips;
+    in-out property <int> play-rev;
+    pure callback play-path(int, int, float) -> string;
+    pure callback play-at(float, int) -> string;
+    property <float> play-spot;
+    property <bool> play-over;
+    in property <bool> view-open;
+    callback view-toggled();
+    callback game-changed(bool);
+
     callback effect-picked(int);
     callback params-changed();
     callback color-picked(int, color);
@@ -313,6 +344,7 @@ export component App inherits Window {
                 Rectangle { height: 8px; }
                 NavItem { text: @tr("Refroidissement"); icon: "M12 2 V22 M3.3 7 L20.7 17 M20.7 7 L3.3 17 M9 3.5 L12 6.5 L15 3.5 M9 20.5 L12 17.5 L15 20.5"; active: root.page == 2; clicked => { root.page = 2; } }
                 NavItem { text: @tr("Flux d'air"); icon: "M3 8 H14 A3 3 0 1 0 11 5 M3 12 H18.5 A3 3 0 1 1 15.5 15 M3 16 H10 A2.7 2.7 0 1 1 7.3 18.7"; active: root.page == 6; clicked => { root.page = 6; } }
+                NavItem { text: @tr("Parties"); icon: "M7 7 H17 A5 5 0 0 1 22 12 L21 17 A2.4 2.4 0 0 1 17 18 L15 15 H9 L7 18 A2.4 2.4 0 0 1 3 17 L2 12 A5 5 0 0 1 7 7 Z M8 9.5 V12.5 M6.5 11 H9.5 M15.5 11 H17.5"; active: root.page == 8; clicked => { root.page = 8; } }
                 Rectangle { height: 8px; }
                 NavItem { text: @tr("Appareils"); icon: "M9 2 V7 M15 2 V7 M6 7 H18 V12 A6 6 0 0 1 6 12 Z M12 18 V22"; active: root.page == 3; clicked => { root.page = 3; } }
                 NavItem { text: @tr("Réglages"); icon: "M4 7 H12 M18 7 H20 M4 17 H6 M12 17 H20 M15 4 A3 3 0 1 1 14.99 4 Z M9 14 A3 3 0 1 1 8.99 14 Z"; active: root.page == 4; clicked => { root.page = 4; } }
@@ -750,6 +782,170 @@ export component App inherits Window {
                                 VerticalLayout { alignment: center; Pill { text: @tr("Mettre à jour"); active: true; clicked => { root.air-install(); } } }
                             }
                             Label { text: @tr("Écart ajouté à la courbe, jamais sous 30 % (20 % pour le H115i). Les baisses s'effacent quand ça chauffe."); font-size: 12px; wrap: word-wrap; }
+                        }
+                    }
+                }
+            }
+
+            if root.page == 8: VerticalLayout {
+                spacing: 14px;
+                HorizontalLayout {
+                    spacing: 10px;
+                    height: 36px;
+                    Title { text: @tr("Parties"); horizontal-stretch: 1; }
+                    Pill { text: root.view-open ? @tr("Fermer la petite vue") : @tr("Ouvrir la petite vue"); chosen: root.view-open; clicked => { root.view-toggled(); } }
+                }
+                if !root.play-on: Panel {
+                    HorizontalLayout {
+                        padding: 14px;
+                        padding-left: 18px;
+                        Line { text: @tr("Les bilans sont coupés."); horizontal-stretch: 1; Pill { compact: true; text: @tr("Les activer"); clicked => { root.play-on = true; root.play-changed(); } } }
+                    }
+                }
+                if root.plays.length == 0: Panel {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        alignment: center;
+                        padding: 40px;
+                        spacing: 10px;
+                        Heading { text: @tr("Aucun bilan pour l'instant"); horizontal-alignment: center; }
+                        Label { text: @tr("Joue au moins trois minutes : Lueur dira ce que le jeu consomme le plus, ce qui le limite et comment gagner des images."); wrap: word-wrap; horizontal-alignment: center; }
+                        Label { text: @tr("Le jeu n'est ni ouvert ni modifié, et tout reste sur ton PC."); font-size: 12px; wrap: word-wrap; horizontal-alignment: center; }
+                    }
+                }
+                if root.plays.length > 0: HorizontalLayout {
+                    spacing: 14px;
+                    vertical-stretch: 1;
+                    Panel {
+                        width: 206px;
+                        ScrollView {
+                            x: 6px;
+                            y: 6px;
+                            width: parent.width - 12px;
+                            height: parent.height - 12px;
+                            VerticalLayout {
+                                alignment: start;
+                                spacing: 3px;
+                                for p[i] in root.plays: Rectangle {
+                                    height: 66px;
+                                    border-radius: 9px;
+                                    background: root.play-chosen == i ? Theme.accent.with-alpha(0.22) : over.has-hover ? Theme.raised : transparent;
+                                    border-width: root.play-chosen == i ? 1px : 0px;
+                                    border-color: Theme.accent;
+                                    accessible-role: button;
+                                    accessible-label: p.name + ", " + p.when;
+                                    accessible-action-default => { root.play-picked(i); }
+                                    VerticalLayout {
+                                        padding-left: 10px;
+                                        padding-right: 10px;
+                                        alignment: center;
+                                        spacing: 2px;
+                                        Text { text: p.name; color: Theme.text; font-weight: 600; font-size: 13px; overflow: elide; }
+                                        Label { text: p.when; font-size: 12px; overflow: elide; }
+                                        Label { text: p.limit; font-size: 12px; overflow: elide; }
+                                    }
+                                    over := TouchArea { mouse-cursor: pointer; clicked => { root.play-picked(i); } }
+                                }
+                            }
+                        }
+                    }
+                    ScrollView {
+                        horizontal-stretch: 1;
+                        VerticalLayout {
+                            alignment: start;
+                            spacing: 14px;
+                            padding-right: 12px;
+                            Panel {
+                                VerticalLayout {
+                                    padding: 18px;
+                                    spacing: 8px;
+                                    HorizontalLayout {
+                                        spacing: 10px;
+                                        Text { text: root.play-title; color: Theme.text; font-size: 19px; font-weight: 600; wrap: word-wrap; horizontal-stretch: 1; vertical-alignment: center; }
+                                        if !root.play-live: Pill { compact: true; quiet: true; text: @tr("Effacer"); clicked => { root.play-removed(); } }
+                                    }
+                                    Text { text: root.play-text; color: Theme.text; font-size: 13px; wrap: word-wrap; }
+                                    for tip in root.play-tips: HorizontalLayout {
+                                        spacing: 8px;
+                                        VerticalLayout { alignment: start; padding-top: 6px; Rectangle { width: 6px; height: 6px; border-radius: 3px; background: Theme.accent; } }
+                                        Text { text: tip; color: Theme.text; font-size: 13px; wrap: word-wrap; horizontal-stretch: 1; }
+                                    }
+                                    if root.play-compare != "": Label { text: root.play-compare; wrap: word-wrap; }
+                                }
+                            }
+                            Section {
+                                text: @tr("Du plus chargé au moins chargé");
+                                for u in root.play-uses: HorizontalLayout {
+                                    spacing: 12px;
+                                    height: 34px;
+                                    accessible-role: text;
+                                    accessible-label: u.name + " " + u.value;
+                                    VerticalLayout {
+                                        width: 172px;
+                                        alignment: center;
+                                        Text { text: u.name; color: Theme.text; font-size: 13px; font-weight: u.limit ? 600 : 400; overflow: elide; }
+                                        if u.note != "": Label { text: u.note; font-size: 11px; overflow: elide; }
+                                    }
+                                    Rectangle {
+                                        horizontal-stretch: 1;
+                                        min-width: 80px;
+                                        Rectangle { x: 0; height: 8px; border-radius: 4px; background: Theme.line; }
+                                        Rectangle { x: 0; width: max(8px, parent.width * clamp(u.mean, 0, 100) / 100); height: 8px; border-radius: 4px; background: u.limit ? Theme.accent : Theme.muted; }
+                                        // le trait marque le maximum
+                                        Rectangle { x: (parent.width - 2px) * clamp(u.max, 0, 100) / 100; width: 2px; height: 16px; border-radius: 1px; background: Theme.text; }
+                                    }
+                                    Text { width: 46px; text: u.value; color: Theme.text; font-size: 13px; font-weight: u.limit ? 600 : 400; horizontal-alignment: right; vertical-alignment: center; }
+                                }
+                                Label { text: @tr("Barre : la moyenne. Trait : le maximum."); font-size: 12px; }
+                                if root.play-beside != "": Label { text: root.play-beside; font-size: 12px; wrap: word-wrap; }
+                            }
+                            HorizontalLayout {
+                                spacing: 12px;
+                                for h in root.play-heats: Panel {
+                                    horizontal-stretch: 1;
+                                    preferred-width: 0;
+                                    VerticalLayout {
+                                        padding: 12px;
+                                        spacing: 2px;
+                                        Label { text: h.name; font-size: 12px; overflow: elide; }
+                                        Text { text: h.value; color: Theme.text; font-size: 20px; font-weight: 600; }
+                                        Label { text: h.note; font-size: 12px; overflow: elide; }
+                                    }
+                                }
+                            }
+                            Section {
+                                text: @tr("Au fil de la partie");
+                                HorizontalLayout {
+                                    spacing: 16px;
+                                    alignment: start;
+                                    Legend { ink: Theme.series1; text: @tr("Carte graphique"); }
+                                    Legend { ink: Theme.series2; text: @tr("Cœur du jeu"); }
+                                    Legend { ink: Theme.series3; text: @tr("Disque"); }
+                                }
+                                Rectangle {
+                                    height: 150px;
+                                    for s in 3: Rectangle { x: 44px; y: graph.y + s * graph.height / 2; width: graph.width; height: 1px; background: Theme.line; }
+                                    for s in 3: Label { x: 0; y: graph.y + s * graph.height / 2 - 9px; height: 18px; text: (100 - s * 50) + @tr(" %"); font-size: 12px; }
+                                    Label { x: 44px; y: parent.height - 18px; height: 18px; text: @tr("début"); font-size: 12px; }
+                                    Label { x: parent.width - self.width; y: parent.height - 18px; height: 18px; text: root.play-length; font-size: 12px; }
+                                    graph := Rectangle {
+                                        x: 44px;
+                                        y: 9px;
+                                        width: parent.width - 52px;
+                                        height: parent.height - 33px;
+                                        ChartLine { kind: 2; rev: root.play-rev; stroke: Theme.series3; path(k, r, q) => { root.play-path(k, r, q) } }
+                                        ChartLine { kind: 1; rev: root.play-rev; stroke: Theme.series2; path(k, r, q) => { root.play-path(k, r, q) } }
+                                        ChartLine { kind: 0; rev: root.play-rev; stroke: Theme.series1; path(k, r, q) => { root.play-path(k, r, q) } }
+                                        if on-graph.has-hover: Rectangle { x: on-graph.mouse-x; width: 1px; background: #ffffff70; }
+                                        on-graph := TouchArea {
+                                            // passe par une propriété : lu directement, le texte dépendrait de sa propre largeur
+                                            changed mouse-x => { root.play-spot = self.mouse-x / self.width; }
+                                            changed has-hover => { root.play-over = self.has-hover; }
+                                        }
+                                    }
+                                }
+                                Label { text: root.play-over ? root.play-at(root.play-spot, root.play-rev) : @tr("Passe la souris sur la courbe pour lire un moment."); font-size: 12px; }
+                            }
                         }
                     }
                 }
@@ -1278,6 +1474,12 @@ export component App inherits Window {
                             Line { text: @tr("Faire aussi clignoter la souris en rouge"); Switch { checked <=> root.alert-blink; accessible-label: @tr("Faire clignoter la souris"); toggled => { root.alerts-changed(); } } }
                         }
                         Section {
+                            text: @tr("Parties");
+                            Line { text: @tr("Faire le bilan de chaque partie"); note: @tr("Le jeu n'est ni ouvert ni modifié, et tout reste sur ton PC."); Switch { checked <=> root.play-on; accessible-label: @tr("Faire le bilan de chaque partie"); toggled => { root.play-changed(); } } }
+                            Line { text: @tr("Prévenir quand le bilan est prêt"); Switch { checked <=> root.play-notify; enabled: root.play-on; accessible-label: @tr("Prévenir quand le bilan est prêt"); toggled => { root.play-changed(); } } }
+                            Line { text: @tr("Ouvrir la petite vue avec un jeu"); note: @tr("Seulement sur un autre écran que le principal. Elle se ferme avec le jeu."); Switch { checked <=> root.play-auto-view; enabled: root.play-on; accessible-label: @tr("Ouvrir la petite vue avec un jeu"); toggled => { root.play-changed(); } } }
+                        }
+                        Section {
                             text: @tr("Sauvegarde et commandes");
                             Line {
                                 text: @tr("Sauvegarde de tous les réglages");
@@ -1321,6 +1523,102 @@ export component App inherits Window {
         said := Text { x: 18px; width: parent.width - 36px; text: root.notice; color: Theme.text; font-size: 13px; wrap: word-wrap; }
         TouchArea { clicked => { root.notice = ""; } }
         Timer { interval: 4s; running: true; triggered => { root.notice = ""; } }
+    }
+}
+
+// Petite vue à garder sur un autre écran. Tout grandit avec la fenêtre.
+export component SmallView inherits Window {
+    in property <string> window-title;
+    in property <image> app-icon;
+    in property <string> game;
+    in property <string> length;
+    in property <string> clock;
+    in property <string> limit;
+    in property <[HeatItem]> heats;
+    in property <float> memory: -1;
+    in property <string> memory-text;
+    in property <string> foot;
+    in property <string> trouble;
+    callback grabbed();
+    callback closed();
+    title: root.window-title;
+    icon: root.app-icon;
+    no-frame: true;
+    resize-border-width: 6px;
+    background: Theme.side;
+    default-font-size: 14px;
+    preferred-width: 460px;
+    preferred-height: 270px;
+    min-width: 300px;
+    min-height: 176px;
+    property <length> u: min(root.width / 460, root.height / 270);
+    hold := TouchArea {
+        mouse-cursor: move;
+        pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { root.grabbed(); } }
+    }
+    // placé à la main : sinon la taille des textes dépendrait d'elle-même
+    VerticalLayout {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        padding: 18 * root.u;
+        spacing: 12 * root.u;
+        alignment: space-between;
+        HorizontalLayout {
+            spacing: 10 * root.u;
+            Text { text: root.game; color: Theme.text; font-size: 19 * root.u; font-weight: 600; overflow: elide; vertical-alignment: center; }
+            Text { text: root.length; color: Theme.muted; font-size: 14 * root.u; vertical-alignment: center; horizontal-stretch: 1; }
+            Text { text: root.clock; color: Theme.text; font-size: 19 * root.u; vertical-alignment: center; }
+            Rectangle {
+                width: 24 * root.u;
+                border-radius: 6 * root.u;
+                background: quit.has-hover ? Theme.hover : transparent;
+                accessible-role: button;
+                accessible-label: @tr("Fermer la petite vue");
+                accessible-action-default => { root.closed(); }
+                Path { width: 10 * root.u; height: 10 * root.u; viewbox-width: 10; viewbox-height: 10; stroke: quit.has-hover ? Theme.text : Theme.muted; stroke-width: 1.5 * root.u; commands: "M1 1 L9 9 M9 1 L1 9"; }
+                quit := TouchArea { mouse-cursor: pointer; clicked => { root.closed(); } }
+            }
+        }
+        HorizontalLayout {
+            spacing: 18 * root.u;
+            for h in root.heats: VerticalLayout {
+                horizontal-stretch: 1;
+                preferred-width: 0;
+                spacing: 4 * root.u;
+                Text { text: h.name; color: Theme.muted; font-size: 13 * root.u; overflow: elide; }
+                Text { text: h.value; color: Theme.text; font-size: 40 * root.u; font-weight: 600; }
+                Rectangle {
+                    height: 5 * root.u;
+                    border-radius: self.height / 2;
+                    background: Theme.line;
+                    if h.load >= 0: Rectangle { x: 0; width: parent.width * clamp(h.load, 0, 100) / 100; border-radius: self.height / 2; background: Theme.accent; }
+                }
+                Text { text: h.note; color: Theme.muted; font-size: 12 * root.u; overflow: elide; }
+            }
+        }
+        HorizontalLayout {
+            spacing: 10 * root.u;
+            Text { text: @tr("Mémoire"); color: Theme.muted; font-size: 13 * root.u; vertical-alignment: center; }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                Rectangle {
+                    height: 5 * root.u;
+                    border-radius: self.height / 2;
+                    background: Theme.line;
+                    if root.memory >= 0: Rectangle { x: 0; width: parent.width * clamp(root.memory, 0, 100) / 100; border-radius: self.height / 2; background: Theme.accent; }
+                }
+            }
+            Text { text: root.memory-text; color: Theme.muted; font-size: 13 * root.u; vertical-alignment: center; }
+        }
+        VerticalLayout {
+            spacing: 3 * root.u;
+            if root.trouble != "": Text { text: root.trouble; color: Theme.warn; font-size: 13 * root.u; font-weight: 600; overflow: elide; }
+            if root.trouble == "" && root.limit != "": Text { text: root.limit; color: Theme.text; font-size: 14 * root.u; font-weight: 600; overflow: elide; }
+            Text { text: root.foot; color: Theme.muted; font-size: 12 * root.u; overflow: elide; }
+        }
     }
 }
 

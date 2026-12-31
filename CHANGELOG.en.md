@@ -2,6 +2,12 @@
 
 English release notes, shown in Lueur and on the site. The French ones, with older versions, are in CHANGELOG.md.
 
+## 0.10.0
+
+- Games: after each game, a summary tells what limits it (graphics card, processor, memory or disk), what is busiest, the temperatures, and how to gain frames. It is compared with your previous sessions.
+- A small view to keep on another screen: temperatures, load, memory and profile. It grows with its window and never takes focus from the game. It can open and close with the game (Settings).
+- Fixed: with an animated effect, the H115i lights cut out for a moment about once a minute.
+
 ## 0.9.0
 
 - Keyboard: one colour per key or per group (letters, digits, F1 to F12, arrows…), with the others truly off. Three ready-made templates: Code, Night and Game. With the Keychron V6 Ultra.
