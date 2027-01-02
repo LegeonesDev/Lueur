@@ -9,6 +9,10 @@
 	header {
 		-Server
 		X-Content-Type-Options nosniff
+	}
+	# la boîte des demandes a ses propres règles : formulaires et retour vers Claude
+	@vitrine not path /demandes /demandes/* /oauth/* /mcp /.well-known/*
+	header @vitrine {
 		Referrer-Policy no-referrer
 		Permissions-Policy "camera=(), microphone=(), geolocation=()"
 		Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
@@ -21,8 +25,15 @@
 		header /version.json Cache-Control no-cache
 		file_server
 	}
+	handle /api/demandes* {
+		reverse_proxy {$LUEUR_DEMANDES:demandes:8080}
+	}
 	handle /api/* {
 		reverse_proxy {$LUEUR_COLLECTE:collecte:8080}
+	}
+	@demandes path /demandes /demandes/* /oauth/* /mcp /.well-known/oauth-*
+	handle @demandes {
+		reverse_proxy {$LUEUR_DEMANDES:demandes:8080}
 	}
 	handle /sante {
 		respond 204

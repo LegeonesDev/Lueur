@@ -11,6 +11,10 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node --test site/demandes/essais/demandes.test.mjs
       - run: cargo test --locked
       - run: cargo build --release --locked
       # version non signée, pour essayer ; les versions publiées sont sur lueur.legeones.fr

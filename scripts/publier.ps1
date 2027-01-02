@@ -54,6 +54,8 @@ try {
 Receive-Job $tests -Wait -AutoRemoveJob
 python -I "$racine\site\collecte\essai.py" | Out-Null
 Assert-Ok 'essai de la collecte'
+node --test "$racine\site\demandes\essais\demandes.test.mjs" | Out-Null
+Assert-Ok 'essai des demandes'
 python -I "$racine\site\construire.py" "$racine\target\pages"
 Assert-Ok 'pages du site'
 $exe = "$sortie\release"
@@ -82,7 +84,7 @@ if ($SansEnvoi) { return }
 
 # --- envoi : l'installeur d'abord, version.json seulement quand il est en place
 Write-Host 'Envoi sur le VPS'
-& $ssh $Serveur 'rm -rf ~/lueur/envoi && mkdir -p ~/lueur/envoi ~/lueur/publication/telecharger ~/lueur/donnees'
+& $ssh $Serveur 'rm -rf ~/lueur/envoi && mkdir -p ~/lueur/envoi ~/lueur/publication/telecharger ~/lueur/donnees ~/lueur/demandes'
 Assert-Ok 'connexion au VPS'
 & $scp -q -r "$dossier\." "${Serveur}:lueur/envoi/"
 Assert-Ok 'envoi'

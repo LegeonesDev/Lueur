@@ -3,6 +3,7 @@
 # Les versions publiées et la base restent sur le VPS, hors des images :
 #   ~/lueur/publication   version.json et telecharger/, envoyés par scripts/publier.ps1
 #   ~/lueur/donnees       votes et modèles signalés
+#   ~/lueur/demandes      demandes envoyées depuis Lueur, empreinte du mot de passe ; à créer avant (utilisateur 1001)
 services:
   site:
     build: { context: ., target: site }
@@ -12,7 +13,7 @@ services:
     expose: ["8080"]
     volumes:
       - /home/legeones/lueur/publication:/srv/publication:ro
-    depends_on: [collecte]
+    depends_on: [collecte, demandes]
     mem_limit: 128m
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/index.html"]
@@ -30,6 +31,27 @@ services:
     volumes:
       - /home/legeones/lueur/donnees:/donnees
     mem_limit: 128m
+    pids_limit: 64
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/sante"]
+      interval: 60s
+      start_period: 30s
+      start_interval: 2s
+  demandes:
+    build: { context: ., target: demandes }
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: [/tmp]
+    environment:
+      SITE_URL: https://lueur.legeones.fr
+      DONNEES: /demandes
+      BASE_MODELES: /donnees/appareils.db
+    volumes:
+      - /home/legeones/lueur/demandes:/demandes
+      - /home/legeones/lueur/donnees:/donnees:ro
+    mem_limit: 192m
     pids_limit: 64
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/sante"]
